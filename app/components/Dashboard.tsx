@@ -74,7 +74,7 @@ function DashboardContent({ sheetData }: DashboardProps) {
     const allQuestions = sheetData.flatMap(step => step.sub_steps.flatMap(ss => ss.topics));
     return allQuestions.filter(q => 
       q.question_title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      parseTopics(q.ques_topic).some(t => t.toLowerCase().includes(searchQuery.toLowerCase()))
+      parseTopics(q.ques_topic).some((t: string) => t.toLowerCase().includes(searchQuery.toLowerCase()))
     );
   }, [sheetData, activeStep, searchQuery]);
 

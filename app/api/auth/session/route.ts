@@ -3,6 +3,8 @@ import { connectDB } from '@/app/lib/mongodb';
 import User from '@/app/models/User';
 import { getTokenFromRequest, verifyToken } from '@/app/lib/auth';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest) {
   try {
     const token = getTokenFromRequest(req);
