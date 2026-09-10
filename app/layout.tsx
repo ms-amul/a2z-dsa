@@ -10,6 +10,9 @@ export const metadata: Metadata = {
   description: 'Track your progress through Striver\'s A2Z DSA Sheet with all platform links (YouTube, LeetCode, GFG, Coding Ninjas, Articles, Editorials, TUF+).',
   keywords: ['DSA', 'Striver', 'A2Z', 'LeetCode', 'GeeksforGeeks', 'Coding Ninjas', 'Data Structures', 'Algorithms'],
   authors: [{ name: 'A2ZSheet Team' }],
+  icons: {
+    icon: '/icon.png',
+  },
   openGraph: {
     title: 'A2Z DSA Sheet',
     description: 'Track your progress through Striver\'s A2Z DSA Sheet',
