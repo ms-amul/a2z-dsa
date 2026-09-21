@@ -89,7 +89,7 @@ export async function POST(request: NextRequest) {
         userId,
         name: body.name,
         description: body.description || '',
-        type: body.type,
+        type: body.types || (body.type ? [body.type] : ['Custom']),
         objective: body.objective,
         status: body.status || 'active',
         priority: body.priority || 'medium',

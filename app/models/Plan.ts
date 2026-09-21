@@ -5,9 +5,9 @@ const PlanSchema = new mongoose.Schema({
   name: { type: String, required: true },
   description: { type: String, default: '' },
   type: { 
-    type: String, 
+    type: [String], 
     required: true,
-    enum: ['DSA', 'System Design', 'Development', 'Certification', 'Interview', 'Exam', 'Project', 'Fitness', 'Custom']
+    default: ['Custom']
   },
   objective: { type: String, required: true },
   status: { 

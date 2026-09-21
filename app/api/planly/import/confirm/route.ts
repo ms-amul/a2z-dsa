@@ -40,14 +40,14 @@ export async function POST(request: NextRequest) {
 
     try {
       // Create the plan
-      const planData = {
-        userId,
-        name: aiData.plan.name,
-        description: aiData.plan.objective || '',
-        type: aiData.plan.type,
-        objective: aiData.plan.objective,
-        status: 'active',
-        priority: 'medium',
+        const planData = {
+          userId,
+          name: aiData.plan.name,
+          description: aiData.plan.objective || '',
+          type: Array.isArray(aiData.plan.type) ? aiData.plan.type : (typeof aiData.plan.type === 'string' ? aiData.plan.type.split(',').map((s: string) => s.trim()) : ['Custom']),
+          objective: aiData.plan.objective,
+          status: 'active',
+          priority: 'medium',
         startDate: new Date(aiData.plan.startDate),
         endDate: new Date(aiData.plan.endDate),
         timezone: aiData.plan.timezone || 'UTC',
@@ -139,10 +139,19 @@ export async function POST(request: NextRequest) {
           // Update planDay with task references
           planDay.tasks = createdTasks.map((t: any) => ({
             _id: t._id,
-            id: t.id,
+            id: t.id || t._id.toString(),
             type: t.type,
             title: t.title,
-            status: t.status
+            description: t.description,
+            questionId: t.questionId,
+            conceptId: t.conceptId,
+            priority: t.priority,
+            estimatedMinutes: t.estimatedMinutes,
+            status: t.status,
+            scheduledDate: t.scheduledDate,
+            completionCriteria: t.completionCriteria,
+            dependencies: t.dependencies,
+            source: t.source
           }));
           await planDay.save({ session: importSession });
         }

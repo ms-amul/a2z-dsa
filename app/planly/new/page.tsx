@@ -42,13 +42,14 @@ export default function CreatePlanPage() {
   
   const [formData, setFormData] = useState({
     name: '',
-    type: 'DSA' as PlanType,
+    types: ['DSA'] as PlanType[],
     objective: '',
     description: '',
     startDate: new Date().toISOString().split('T')[0],
     endDate: '',
     durationDays: 90,
-    dailyMinutes: 120,
+    weekdayMinutes: 120,
+    weekendMinutes: 240,
     intensity: 'balanced' as Intensity,
     deadline: null as string | null,
     deadlineDate: null as string | null,
@@ -260,7 +261,7 @@ Include company-specific question patterns, difficulty levels, and frequently as
 ## Goal Information
 - **Plan Name**: ${formData.name}
 - **Primary Objective**: ${formData.objective}
-- **Plan Type**: ${formData.type}
+- **Plan Types**: ${formData.types.join(', ')}
 ${formData.description ? `- **Description**: ${formData.description}` : ''}
 
 ## Timeline
@@ -270,10 +271,11 @@ ${formData.description ? `- **Description**: ${formData.description}` : ''}
 ${formData.deadline ? `- **Hard Deadline**: ${formData.deadlineDate} (${formData.deadline})` : ''}
 
 ## Strategy & Preferences
-- **Daily Effort Capacity**: ${formData.dailyMinutes} minutes/day
+- **Weekday Effort Capacity**: ${formData.weekdayMinutes} minutes/day
+- **Weekend Effort Capacity**: ${formData.weekendMinutes} minutes/day
 - **Intensity**: ${formData.intensity}
 - **Adaptive Plan**: ${formData.strategy.adaptive ? 'Yes' : 'No'}
-- **Missed Day Strategy**: ${formData.strategy.missedDayStrategy} (If redistributing pushes tasks beyond the ${formData.dailyMinutes} min/day capacity, you MUST extend the plan's endDate and exaggerate the timeline rather than overloading days)
+- **Missed Day Strategy**: ${formData.strategy.missedDayStrategy} (If redistributing pushes tasks beyond the capacity, you MUST extend the plan's endDate and exaggerate the timeline rather than overloading days)
 - **Revision Strategy**: ${formData.strategy.revisionStrategy}
 - **Weekend Strategy**: ${formData.strategy.weekendStrategy}
 ${companiesSection}
@@ -424,7 +426,7 @@ The JSON must follow this exact schema with comprehensive detail:
 
 # PLANNING GUIDELINES
 
-1. **Strict Daily Capacity**: The total \`estimatedMinutes\` for ALL tasks on any given day MUST NEVER exceed ${formData.dailyMinutes} minutes. If you run out of capacity, push tasks to the next day. If this extends the overall duration, exaggerate the timeline and extend the endDate rather than overloading the days.
+1. **Strict Daily Capacity**: The total \`estimatedMinutes\` for ALL tasks on a weekday MUST NEVER exceed ${formData.weekdayMinutes} minutes, and on a weekend day MUST NEVER exceed ${formData.weekendMinutes} minutes. If you run out of capacity, push tasks to the next day. If this extends the overall duration, exaggerate the timeline and extend the endDate rather than overloading the days.
 
 2. **Sprint-Based Architecture**: Structure the learning into weekly sprints. Group concepts logically so each week builds a specific competency.
 
@@ -449,7 +451,7 @@ The JSON must follow this exact schema with comprehensive detail:
    - revision: Dedicated revision and catch-up
    - flexible: Lighter schedule with optional tasks
 
-7. **Task Estimation**: 
+7. **Task Estimation**: DO NOT combine multiple activities into a single task. You MUST generate multiple separate tasks per day for each specific activity (e.g., one task for Theory, one task for Problem 1, one task for Problem 2). 
    - Theory: 15-30 minutes
    - Easy problems: 20-30 minutes
    - Medium problems: 30-45 minutes
@@ -528,27 +530,31 @@ Return ONLY the JSON response. Ensure it is valid JSON that can be parsed direct
               </div>
 
               <div>
-                <label className="block text-sm text-gray-600 mb-2">Plan Type</label>
-                <select
-                  value={formData.type}
-                  onChange={(e) => updateField('type', e.target.value)}
-                  className="w-full bg-gray-100 border border-gray-300 px-4 py-3 text-black focus:outline-none focus:border-gray-500"
-                >
-                  <option value="DSA">DSA</option>
-                  <option value="System Design">System Design</option>
-                  <option value="Development">Development</option>
-                  <option value="Certification">Certification</option>
-                  <option value="Interview">Interview</option>
-                  <option value="Exam">Exam</option>
-                  <option value="Project">Project</option>
-                  <option value="ML/AI">ML/AI</option>
-                  <option value="Computer Networks">Computer Networks</option>
-                  <option value="OS">OS</option>
-                  <option value="Custom">Custom</option>
-                </select>
+                <label className="block text-sm text-gray-600 mb-2">Plan Type(s)</label>
+                <div className="flex flex-wrap gap-2">
+                  {['DSA', 'System Design', 'Development', 'Certification', 'Interview', 'Exam', 'Project', 'ML/AI', 'Computer Networks', 'OS', 'Custom'].map(type => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => {
+                        const newTypes = formData.types.includes(type as PlanType)
+                          ? formData.types.filter(t => t !== type)
+                          : [...formData.types, type as PlanType];
+                        updateField('types', newTypes);
+                      }}
+                      className={`px-4 py-2 text-sm border transition-colors ${
+                        formData.types.includes(type as PlanType)
+                          ? 'border-black bg-black text-white'
+                          : 'border-gray-300 bg-white text-gray-700 hover:border-gray-500'
+                      }`}
+                    >
+                      {type}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              {formData.type === 'Interview' && (
+              {formData.types.includes('Interview') && (
                 <div>
                   <label className="block text-sm text-gray-600 mb-2">Target Companies</label>
                   <input
@@ -724,17 +730,31 @@ Return ONLY the JSON response. Ensure it is valid JSON that can be parsed direct
                 <p className="text-gray-600 text-sm mb-6">How much time can you commit daily?</p>
               </div>
 
-              <div>
-                <label className="block text-sm text-gray-600 mb-2">Daily Effort (Minutes) *</label>
-                <input
-                  type="number"
-                  min="15"
-                  max="1440"
-                  value={formData.dailyMinutes}
-                  onChange={(e) => updateField('dailyMinutes', parseInt(e.target.value) || 120)}
-                  className="w-full bg-gray-100 border border-gray-300 px-4 py-3 text-black focus:outline-none focus:border-gray-500"
-                  placeholder="e.g., 120 for 2 hours"
-                />
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm text-gray-600 mb-2">Weekday Effort (Mins/day) *</label>
+                  <input
+                    type="number"
+                    min="15"
+                    max="1440"
+                    value={formData.weekdayMinutes}
+                    onChange={(e) => updateField('weekdayMinutes', parseInt(e.target.value) || 120)}
+                    className="w-full bg-gray-100 border border-gray-300 px-4 py-3 text-black focus:outline-none focus:border-gray-500"
+                    placeholder="e.g., 120 for 2 hours"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-gray-600 mb-2">Weekend Effort (Mins/day) *</label>
+                  <input
+                    type="number"
+                    min="15"
+                    max="1440"
+                    value={formData.weekendMinutes}
+                    onChange={(e) => updateField('weekendMinutes', parseInt(e.target.value) || 240)}
+                    className="w-full bg-gray-100 border border-gray-300 px-4 py-3 text-black focus:outline-none focus:border-gray-500"
+                    placeholder="e.g., 240 for 4 hours"
+                  />
+                </div>
               </div>
 
               <div className="space-y-3">
@@ -826,22 +846,31 @@ Return ONLY the JSON response. Ensure it is valid JSON that can be parsed direct
               </div>
 
               <div className="space-y-4 text-sm">
-                <div className="flex justify-between py-2 border-b border-gray-200">
-                  <span className="text-gray-600">Plan Name</span>
-                  <span className="font-medium">{formData.name}</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-gray-200">
-                  <span className="text-gray-600">Type</span>
-                  <span>{formData.type}</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-gray-200">
-                  <span className="text-gray-600">Duration</span>
-                  <span>{formData.durationDays} days</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-gray-200">
-                  <span className="text-gray-600">Intensity</span>
-                  <span className="capitalize">{formData.intensity}</span>
-                </div>
+                <div className="space-y-4">
+                  <div className="flex justify-between py-2 border-b border-gray-200">
+                    <span className="text-gray-600">Plan Name</span>
+                    <span className="font-medium">{formData.name}</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-gray-200">
+                    <span className="text-gray-600">Type(s)</span>
+                    <span>{formData.types.join(', ')}</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-gray-200">
+                    <span className="text-gray-600">Duration</span>
+                    <span>{formData.durationDays} days</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-gray-200">
+                    <span className="text-gray-600">Intensity</span>
+                    <span className="capitalize">{formData.intensity}</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-gray-200">
+                    <span className="text-gray-600">Weekday Effort</span>
+                    <span>{formData.weekdayMinutes} mins/day</span>
+                  </div>
+                  <div className="flex justify-between py-2 border-b border-gray-200">
+                    <span className="text-gray-600">Weekend Effort</span>
+                    <span>{formData.weekendMinutes} mins/day</span>
+                  </div></div>
                 <div className="flex justify-between py-2 border-b border-gray-200">
                   <span className="text-gray-600">Adaptive</span>
                   <span>{formData.strategy.adaptive ? 'Yes' : 'No'}</span>
