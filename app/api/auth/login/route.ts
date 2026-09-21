@@ -40,7 +40,8 @@ export async function POST(req: NextRequest) {
       success: true,
       user: {
         id: user._id.toString(),
-        username: user.username
+        username: user.username,
+        planlyAccess: user.planlyAccess || false
       },
       token
     });

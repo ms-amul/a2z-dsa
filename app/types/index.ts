@@ -1,6 +1,7 @@
 export interface User {
   id: string;
   username: string;
+  planlyAccess?: boolean;
   createdAt: string;
 }
 

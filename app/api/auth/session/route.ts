@@ -38,8 +38,8 @@ export async function GET(req: NextRequest) {
       success: true,
       user: {
         id: user._id.toString(),
-        name: user.name,
-        email: user.email
+        username: user.username,
+        planlyAccess: user.planlyAccess || false
       }
     });
   } catch (error) {

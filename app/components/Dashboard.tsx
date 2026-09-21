@@ -2,11 +2,13 @@
 
 import { useState, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search, BookOpen, LogOut, CheckCircle2, Circle,
   Youtube, Menu, X, ExternalLink, PenLine, BrainCircuit,
-  Target, Check, Clock3, ChevronDown, ChevronRight, Clock
+  Target, Check, Clock3, ChevronDown, ChevronRight, Clock,
+  Calendar
 } from 'lucide-react';
 import { SiLeetcode, SiGeeksforgeeks, SiCodingninjas } from 'react-icons/si';
 import { useAuth } from '@/app/context/AuthContext';
@@ -195,6 +197,13 @@ function DashboardContent({ sheetData }: DashboardProps) {
           </div>
 
           <div className="flex items-center gap-3">
+            <Link
+              href="/planly"
+              className="flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-full text-sm font-bold transition-colors"
+            >
+              <Calendar className="w-4 h-4" />
+              <span className="hidden sm:inline">Planly</span>
+            </Link>
             <button
               onClick={() => setShowContest(true)}
               className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-full text-sm font-bold transition-colors shadow-sm"
