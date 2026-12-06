@@ -94,8 +94,24 @@ export default function ChatPage() {
       }
     };
 
-    const handlePresence = (userIds: string[]) => {
+    const handlePresence = (userIds: string[], presenceUsers: PresenceUser[] = []) => {
       setOnlineIds(new Set(userIds.filter(id => id !== user.id)));
+      if (presenceUsers.length) {
+        setContacts(current => {
+          const contactsById = new Map(current.map(contact => [contact.id, contact]));
+          for (const presenceUser of presenceUsers) {
+            if (presenceUser.id !== user.id && !contactsById.has(presenceUser.id)) {
+              contactsById.set(presenceUser.id, {
+                id: presenceUser.id,
+                username: presenceUser.username,
+                starred: false,
+                unreadCount: 0
+              });
+            }
+          }
+          return [...contactsById.values()];
+        });
+      }
       void refreshContacts();
     };
     const handleIncomingMessage = (message: ChatMessage) => {
@@ -123,6 +139,22 @@ export default function ChatPage() {
         ? { ...contact, unreadCount: notification.unreadCount }
         : contact));
     };
+    const syncActiveConversation = async () => {
+      const peerId = selectedIdRef.current;
+      if (!peerId) return;
+      try {
+        const response = await fetch(`/api/chat/conversations/${peerId}`, { headers: { Authorization: `Bearer ${token}` } });
+        const result = await response.json();
+        if (result.success) setMessages(current => ({ ...current, [peerId]: result.messages }));
+        await fetch(`/api/chat/conversations/${peerId}`, {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        setContacts(current => current.map(contact => contact.id === peerId ? { ...contact, unreadCount: 0 } : contact));
+      } catch {
+        // The next conversation refresh will recover any messages missed during reconnect.
+      }
+    };
 
     if (useVercelTransport) {
       let reconnectDelay = 1000;
@@ -146,11 +178,12 @@ export default function ChatPage() {
               setConnection('connected');
               setConnectionIssue('');
               reconnectDelay = 1000;
+              void syncActiveConversation();
               heartbeatTimer = window.setInterval(() => {
                 if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'heartbeat' }));
               }, 15000);
             } else if (message.type === 'presence:list') {
-              handlePresence(message.userIds || []);
+              handlePresence(message.userIds || [], message.users || []);
             } else if (message.type === 'presence:update') {
               setOnlineIds(current => {
                 const next = new Set(current);
@@ -158,6 +191,11 @@ export default function ChatPage() {
                 else next.delete(message.userId);
                 return next;
               });
+              if (message.online && message.userId !== user.id && typeof message.username === 'string') {
+                setContacts(current => current.some(contact => contact.id === message.userId)
+                  ? current
+                  : [...current, { id: message.userId, username: message.username, starred: false, unreadCount: 0 }]);
+              }
               void refreshContacts();
             } else if (message.type === 'chat:message') {
               handleIncomingMessage(message.message);
@@ -256,7 +294,7 @@ export default function ChatPage() {
   const filteredContacts = useMemo(() => {
     const query = search.trim().toLowerCase();
     return contacts
-      .filter(contact => onlineIds.has(contact.id) && contact.username.toLowerCase().includes(query))
+      .filter(contact => contact.username.toLowerCase().includes(query))
       .sort((left, right) => Number(right.starred) - Number(left.starred) || Number(onlineIds.has(right.id)) - Number(onlineIds.has(left.id)) || left.username.localeCompare(right.username));
   }, [contacts, onlineIds, search]);
 
@@ -302,26 +340,35 @@ export default function ChatPage() {
     }
   };
 
-  const sendMessage = (event: FormEvent) => {
+  const sendMessage = async (event: FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
-    const realtime = socketRef.current;
-    if (!text || !selectedContact || !onlineIds.has(selectedContact.id)) return;
+    if (!text || !selectedContact) return;
 
     setSendError('');
-    if (realtime instanceof WebSocket) {
-      if (realtime.readyState !== WebSocket.OPEN) return;
-      const clientId = crypto.randomUUID();
-      pendingSendsRef.current.set(clientId, text);
-      realtime.send(JSON.stringify({ type: 'chat:send', clientId, recipientId: selectedContact.id, text }));
-      return;
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(`/api/chat/conversations/${selectedContact.id}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text })
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || 'Message could not be sent.');
+      const message = result.message as ChatMessage;
+      setMessages(current => {
+        const existing = current[selectedContact.id] || [];
+        return existing.some(item => item.id === message.id)
+          ? current
+          : { ...current, [selectedContact.id]: [...existing, message] };
+      });
+      setContacts(current => current.map(contact => contact.id === selectedContact.id
+        ? { ...contact, lastMessage: message.text }
+        : contact));
+      setDraft('');
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : 'Message could not be sent.');
     }
-
-    if (!realtime?.connected) return;
-    realtime.emit('chat:send', { recipientId: selectedContact.id, text }, (result: { success: boolean; error?: string }) => {
-      if (!result?.success) setSendError(result?.error || 'Message could not be sent.');
-      else setDraft('');
-    });
   };
 
   const handleComposerKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -385,13 +432,11 @@ export default function ChatPage() {
               <div className="px-5 py-10 text-center text-sm text-gray-500">
                 {connection === 'unconfigured'
                   ? 'Enable Fluid Compute, configure MONGODB_URI and JWT_SECRET in Vercel, and redeploy.'
-                  : connection === 'connected'
-                    ? 'No one is online right now.'
-                    : connection === 'connecting'
-                      ? 'Connecting to people…'
-                      : useVercelTransport
-                        ? connectionIssue || 'Vercel WebSocket is disconnected. Confirm Fluid Compute is enabled and check the /api/chat/realtime function logs.'
-                        : 'Socket.IO server is unreachable. Check that the realtime server is running and allows this site in ALLOWED_ORIGINS.'}
+                  : connection === 'connecting'
+                    ? 'Connecting to people…'
+                    : useVercelTransport
+                      ? connectionIssue || 'Vercel WebSocket is disconnected. Confirm Fluid Compute is enabled and check the /api/chat/realtime function logs.'
+                      : 'Socket.IO server is unreachable. Check that the realtime server is running and allows this site in ALLOWED_ORIGINS.'}
               </div>
           ) : visibleContacts.map(contact => {
             const online = onlineIds.has(contact.id);
@@ -400,7 +445,7 @@ export default function ChatPage() {
             return (
               <div key={contact.id} className={`mb-1 flex items-center rounded-xl transition-colors ${active ? 'bg-[#17312b]' : 'hover:bg-[#172122]'}`}>
                 <button
-                  onClick={() => { if (online) openConversation(contact); }}
+                  onClick={() => openConversation(contact)}
                   disabled={connection !== 'connected'}
                   className="flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left disabled:cursor-not-allowed disabled:opacity-60"
                   aria-label={`${contact.username}, ${online ? 'online' : 'offline'}${contact.starred ? ', starred' : ''}`}
@@ -412,11 +457,11 @@ export default function ChatPage() {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-medium text-gray-800">{contact.username}</span>
+                      {contact.unreadCount > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-[#25170c]" aria-label={`${contact.unreadCount} unread messages`}>{contact.unreadCount}</span>}
                       {contact.starred && <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" />}
                     </span>
-                    <span className="mt-0.5 block truncate text-xs text-gray-500">{contact.lastMessage || lastMessage?.text || 'Online now'}</span>
+                    <span className="mt-0.5 block truncate text-xs text-gray-500">{contact.lastMessage || lastMessage?.text || (online ? 'Online now' : 'Offline')}</span>
                   </span>
-                  {contact.unreadCount > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-[#25170c]">{contact.unreadCount}</span>}
                 </button>
                 <button
                   onClick={() => toggleStar(contact)}
@@ -457,8 +502,8 @@ export default function ChatPage() {
                 {selectedMessages.length === 0 ? (
                   <div className="my-auto text-center">
                     <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1a2021] text-[#efa64b] shadow-sm ring-1 ring-gray-200"><MessageCircle className="h-6 w-6" /></span>
-                    <h3 className="text-sm font-semibold text-gray-800">You’re connected with {selectedContact.username}</h3>
-                    <p className="mt-1 text-xs text-gray-500">Say hello to start a live conversation.</p>
+                    <h3 className="text-sm font-semibold text-gray-800">{onlineIds.has(selectedContact.id) ? 'You’re connected with' : 'Your conversation with'} {selectedContact.username}</h3>
+                    <p className="mt-1 text-xs text-gray-500">{onlineIds.has(selectedContact.id) ? 'Say hello to start a live conversation.' : 'No messages in this conversation yet.'}</p>
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -483,10 +528,7 @@ export default function ChatPage() {
             </div>
 
             <div className="shrink-0 border-t border-[#263335] bg-[#0e1516] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pb-4">
-              {!onlineIds.has(selectedContact.id) || connection !== 'connected' ? (
-                <div className="mx-auto flex max-w-3xl items-center justify-center gap-2 rounded-xl bg-gray-50 px-3 py-3 text-sm text-gray-500"><WifiOff className="h-4 w-4" />Chat is unavailable while either person is offline.</div>
-              ) : (
-                <form onSubmit={sendMessage} className="mx-auto max-w-3xl">
+              <form onSubmit={sendMessage} className="mx-auto max-w-3xl">
                   <div className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-[#121b1c] p-2 focus-within:border-[#e58b3d] focus-within:ring-2 focus-within:ring-[#e58b3d]/10">
                     <textarea
                       value={draft}
@@ -507,8 +549,7 @@ export default function ChatPage() {
                     <p className="text-[10px] tabular-nums text-gray-400">{draft.length}/2000</p>
                   </div>
                   {sendError && <p role="alert" className="px-2 pt-1 text-xs text-rose-600">{sendError}</p>}
-                </form>
-              )}
+              </form>
             </div>
           </>
         ) : (
@@ -516,7 +557,7 @@ export default function ChatPage() {
             <div className="hidden h-full flex-col items-center justify-center text-center md:flex">
               <span className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#1a2021] text-[#efa64b] shadow-sm ring-1 ring-gray-200"><MessageCircle className="h-7 w-7" /></span>
               <h2 className="text-base font-semibold text-gray-800">Your live chat</h2>
-              <p className="mt-1 max-w-xs text-sm text-gray-500">Choose someone who’s online to start a conversation.</p>
+              <p className="mt-1 max-w-xs text-sm text-gray-500">Choose someone to open your conversation.</p>
             </div>
             {connectionIssue && connection !== 'connected' && (
               <p className="mt-3 max-w-sm text-center text-[10px] text-gray-500">Connection detail: {connectionIssue}</p>
