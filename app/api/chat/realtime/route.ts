@@ -112,9 +112,9 @@ export async function GET() {
                 expiresAt: { $gt: now }
               }).sort({ _id: 1 }).limit(100).lean();
               for (const stored of newMessages) {
-                lastMessageId = stored._id;
+                lastMessageId = new mongoose.Types.ObjectId(String(stored._id));
                 send(socket, { type: 'chat:message', message: {
-                  id: stored._id.toString(), senderId: stored.senderId.toString(), senderUsername: stored.senderUsername,
+                  id: String(stored._id), senderId: stored.senderId.toString(), senderUsername: stored.senderUsername,
                   recipientId: stored.recipientId.toString(), text: stored.text, sentAt: stored.sentAt.toISOString()
                 } });
                 if (stored.recipientId.toString() === user.id && stored.readAt == null) {
