@@ -9,6 +9,7 @@ import Milestone from '@/app/models/Milestone';
 import ExecutionEvent from '@/app/models/ExecutionEvent';
 import UserProgress from '@/app/models/UserProgress';
 import Progress from '@/app/models/Progress';
+import SiteVisit from '@/app/models/SiteVisit';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,7 +51,8 @@ export async function DELETE(
       Milestone.deleteMany({ userId: targetUserId }),
       ExecutionEvent.deleteMany({ userId: targetUserId }),
       UserProgress.deleteMany({ userId: targetUserId }),
-      Progress.deleteMany({ userId: targetUserId }) // If it exists
+      Progress.deleteMany({ userId: targetUserId }),
+      SiteVisit.deleteMany({ userId: targetUserId })
     ]);
 
     return NextResponse.json({ success: true, message: 'User and all associated data deleted successfully.' });
