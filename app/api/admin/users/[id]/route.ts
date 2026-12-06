@@ -2,14 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/app/lib/mongodb';
 import User from '@/app/models/User';
 import { getTokenFromRequest, verifyToken } from '@/app/lib/auth';
-import Plan from '@/app/models/Plan';
-import PlanDay from '@/app/models/PlanDay';
-import Task from '@/app/models/Task';
-import Milestone from '@/app/models/Milestone';
-import ExecutionEvent from '@/app/models/ExecutionEvent';
-import UserProgress from '@/app/models/UserProgress';
-import Progress from '@/app/models/Progress';
-import SiteVisit from '@/app/models/SiteVisit';
+import { deleteUsersAndData } from '@/app/lib/admin/deleteUsers';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,23 +30,10 @@ export async function DELETE(
     const targetUserId = params.id;
     await connectDB();
 
-    // Delete user
-    const deletedUser = await User.findByIdAndDelete(targetUserId);
-    if (!deletedUser) {
+    const deletedCount = await deleteUsersAndData([targetUserId]);
+    if (!deletedCount) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
-
-    // Cascade delete across all related models
-    await Promise.all([
-      Plan.deleteMany({ userId: targetUserId }),
-      PlanDay.deleteMany({ userId: targetUserId }),
-      Task.deleteMany({ userId: targetUserId }),
-      Milestone.deleteMany({ userId: targetUserId }),
-      ExecutionEvent.deleteMany({ userId: targetUserId }),
-      UserProgress.deleteMany({ userId: targetUserId }),
-      Progress.deleteMany({ userId: targetUserId }),
-      SiteVisit.deleteMany({ userId: targetUserId })
-    ]);
 
     return NextResponse.json({ success: true, message: 'User and all associated data deleted successfully.' });
   } catch (error) {

@@ -37,7 +37,8 @@ export async function POST(req: NextRequest) {
 
     const user = await User.create({
       username: lowerUsername,
-      password: hashedPassword
+      password: hashedPassword,
+      lastActive: new Date()
     });
 
     const token = signToken(user._id.toString());

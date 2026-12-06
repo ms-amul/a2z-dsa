@@ -1,0 +1,370 @@
+'use client';
+
+import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { io, Socket } from 'socket.io-client';
+import { ArrowLeft, Check, ChevronLeft, Loader2, MessageCircle, MoreHorizontal, Search, Send, Star, Wifi, WifiOff, X } from 'lucide-react';
+import { useAuth } from '@/app/context/AuthContext';
+
+interface Contact {
+  id: string;
+  username: string;
+  starred: boolean;
+  unreadCount: number;
+  lastMessage?: string;
+}
+
+interface ChatMessage {
+  id: string;
+  senderId: string;
+  senderUsername: string;
+  recipientId: string;
+  text: string;
+  sentAt: string;
+}
+
+interface PresenceUser {
+  id: string;
+  username: string;
+}
+
+export default function ChatPage() {
+  const { user, isLoading } = useAuth();
+  const router = useRouter();
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [onlineIds, setOnlineIds] = useState<Set<string>>(new Set());
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Record<string, ChatMessage[]>>({});
+  const [search, setSearch] = useState('');
+  const [draft, setDraft] = useState('');
+  const [connection, setConnection] = useState<'connecting' | 'connected' | 'disconnected'>('connecting');
+  const [loadingContacts, setLoadingContacts] = useState(true);
+  const [sendError, setSendError] = useState('');
+  const socketRef = useRef<Socket | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const selectedContact = contacts.find(contact => contact.id === selectedId) || null;
+  const unreadTotal = contacts.reduce((total, contact) => total + contact.unreadCount, 0);
+
+  useEffect(() => {
+    if (!isLoading && !user) router.replace('/');
+  }, [isLoading, router, user]);
+
+  useEffect(() => {
+    if (!user) return;
+
+    let cancelled = false;
+    const token = localStorage.getItem('token');
+    const socket = io({ auth: { token }, reconnection: true, reconnectionAttempts: Infinity, timeout: 10000 });
+    socketRef.current = socket;
+
+    socket.on('connect', () => setConnection('connected'));
+    socket.on('disconnect', () => {
+      setConnection('disconnected');
+      setOnlineIds(new Set());
+    });
+    socket.on('connect_error', () => setConnection('disconnected'));
+    socket.on('presence:list', (presence: PresenceUser[]) => {
+      setOnlineIds(new Set(presence.filter(item => item.id !== user.id).map(item => item.id)));
+    });
+    socket.on('chat:message', (message: ChatMessage) => {
+      const peerId = message.senderId === user.id ? message.recipientId : message.senderId;
+      setMessages(current => {
+        const existing = current[peerId] || [];
+        if (existing.some(item => item.id === message.id)) return current;
+        return { ...current, [peerId]: [...existing, message] };
+      });
+      setContacts(current => current.map(contact => contact.id === peerId
+        ? { ...contact, lastMessage: message.text }
+        : contact));
+      if (message.senderId !== user.id && selectedIdRef.current === peerId) {
+        fetch(`/api/chat/conversations/${peerId}`, {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}` }
+        }).then(() => {
+          setContacts(current => current.map(contact => contact.id === peerId ? { ...contact, unreadCount: 0 } : contact));
+        }).catch(() => undefined);
+      }
+    });
+    socket.on('chat:unread', (notification: { userId: string; unreadCount: number }) => {
+      if (selectedIdRef.current === notification.userId) return;
+      setContacts(current => current.map(contact => contact.id === notification.userId
+        ? { ...contact, unreadCount: notification.unreadCount }
+        : contact));
+    });
+
+    Promise.all([
+      fetch('/api/chat/users', { headers: { Authorization: `Bearer ${token}` } }).then(response => response.json()),
+      fetch('/api/chat/conversations', { headers: { Authorization: `Bearer ${token}` } }).then(response => response.json())
+    ])
+      .then(([usersData, conversationsData]) => {
+        if (cancelled || !usersData.success) return;
+        const summaries = new Map((conversationsData.conversations || []).map((conversation: any) => [conversation.userId, conversation]));
+        setContacts(usersData.users.map((contact: Omit<Contact, 'unreadCount' | 'lastMessage'>) => {
+          const summary: any = summaries.get(contact.id);
+          return {
+            ...contact,
+            unreadCount: summary?.unreadCount || 0,
+            lastMessage: summary?.lastMessage?.text
+          };
+        }));
+      })
+      .catch(() => undefined)
+      .finally(() => { if (!cancelled) setLoadingContacts(false); });
+
+    return () => {
+      cancelled = true;
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [user]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, selectedId]);
+
+  const filteredContacts = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return contacts
+      .filter(contact => onlineIds.has(contact.id) && contact.username.toLowerCase().includes(query))
+      .sort((left, right) => Number(right.starred) - Number(left.starred) || Number(onlineIds.has(right.id)) - Number(onlineIds.has(left.id)) || left.username.localeCompare(right.username));
+  }, [contacts, onlineIds, search]);
+
+  const toggleStar = async (contact: Contact) => {
+    const starred = !contact.starred;
+    setContacts(current => current.map(item => item.id === contact.id ? { ...item, starred } : item));
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch('/api/chat/users', {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: contact.id, starred })
+      });
+      if (!response.ok) throw new Error('Unable to update favorite');
+    } catch {
+      setContacts(current => current.map(item => item.id === contact.id ? { ...item, starred: contact.starred } : item));
+    }
+  };
+
+  const openConversation = async (contact: Contact) => {
+    selectedIdRef.current = contact.id;
+    setSelectedId(contact.id);
+    setSendError('');
+    const token = localStorage.getItem('token');
+    try {
+      const [historyResponse, readResponse] = await Promise.all([
+        fetch(`/api/chat/conversations/${contact.id}`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`/api/chat/conversations/${contact.id}`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } })
+      ]);
+      const history = await historyResponse.json();
+      const readStatus = await readResponse.json();
+      if (!history.success) throw new Error(history.error || 'Unable to load messages');
+      setMessages(current => ({ ...current, [contact.id]: history.messages }));
+      if (readStatus.success) {
+        setContacts(current => current.map(item => item.id === contact.id ? { ...item, unreadCount: 0 } : item));
+      }
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : 'Unable to load messages');
+    }
+  };
+
+  const sendMessage = (event: FormEvent) => {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text || !selectedContact || !onlineIds.has(selectedContact.id) || !socketRef.current?.connected) return;
+
+    setSendError('');
+    socketRef.current.emit('chat:send', { recipientId: selectedContact.id, text }, (result: { success: boolean; error?: string }) => {
+      if (!result?.success) setSendError(result?.error || 'Message could not be sent.');
+      else setDraft('');
+    });
+  };
+
+  const handleComposerKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      event.currentTarget.form?.requestSubmit();
+    }
+  };
+
+  if (isLoading || !user) {
+    return <div className="flex h-[100dvh] items-center justify-center bg-[#080d0e]"><Loader2 className="h-6 w-6 animate-spin text-[#efa64b]" /></div>;
+  }
+
+  const selectedMessages = selectedId ? messages[selectedId] || [] : [];
+  const visibleContacts = filteredContacts;
+
+  return (
+    <main className="chat-shell flex h-[100dvh] overflow-hidden bg-[#080d0e] text-[#e8efeb]">
+      <aside className={`flex w-full shrink-0 flex-col border-r border-[#263335] bg-[#0e1516] md:w-[320px] md:max-w-[38vw] ${selectedId ? 'hidden md:flex' : 'flex'}`}>
+        <header className="flex h-[68px] shrink-0 items-center justify-between border-b border-[#202c2e] px-4 sm:px-5">
+          <div className="flex items-center gap-3">
+            <button onClick={() => router.push('/')} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100" aria-label="Back to dashboard" title="Back to dashboard">
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <div>
+              <h1 className="flex items-center gap-2 font-semibold tracking-tight">
+                Messages
+                {unreadTotal > 0 && <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold leading-none text-[#25170c]">{unreadTotal}</span>}
+              </h1>
+              <p className="text-[11px] text-gray-500">Messages expire after 7 days</p>
+            </div>
+          </div>
+          <div className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${connection === 'connected' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
+            {connection === 'connected' ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
+            {connection === 'connected' ? 'Connected' : connection === 'connecting' ? 'Connecting' : 'Reconnecting'}
+          </div>
+        </header>
+
+        <div className="p-4 pb-3">
+          <label className="relative block">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+              placeholder="Find people"
+              className="h-11 w-full rounded-xl border-0 bg-[#172122] pl-9 pr-9 text-sm outline-none ring-1 ring-transparent placeholder:text-gray-400 focus:bg-[#172122] focus:ring-[#e58b3d]"
+            />
+            {search && <button onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-gray-400 hover:bg-gray-200" aria-label="Clear search"><X className="h-4 w-4" /></button>}
+          </label>
+        </div>
+
+        <div className="flex items-center justify-between px-5 pb-2 pt-1">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">People</span>
+          <span className="text-[10px] tabular-nums text-gray-400">{onlineIds.size} online</span>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-4">
+          {loadingContacts ? (
+            <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
+          ) : visibleContacts.length === 0 ? (
+              <div className="px-5 py-10 text-center text-sm text-gray-500">{connection === 'connected' ? 'No one is online right now.' : 'Connecting to people…'}</div>
+          ) : visibleContacts.map(contact => {
+            const online = onlineIds.has(contact.id);
+            const active = selectedId === contact.id;
+            const lastMessage = messages[contact.id]?.at(-1);
+            return (
+              <div key={contact.id} className={`mb-1 flex items-center rounded-xl transition-colors ${active ? 'bg-[#17312b]' : 'hover:bg-[#172122]'}`}>
+                <button
+                  onClick={() => { if (online) openConversation(contact); }}
+                  disabled={connection !== 'connected'}
+                  className="flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left disabled:cursor-not-allowed disabled:opacity-60"
+                  aria-label={`${contact.username}, ${online ? 'online' : 'offline'}${contact.starred ? ', starred' : ''}`}
+                >
+                  <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#23302d] text-sm font-semibold uppercase text-[#bfd1c7]">
+                    {contact.username.slice(0, 1)}
+                    <span className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${online ? 'bg-emerald-500' : 'bg-gray-300'}`} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-medium text-gray-800">{contact.username}</span>
+                      {contact.starred && <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" />}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-gray-500">{contact.lastMessage || lastMessage?.text || 'Online now'}</span>
+                  </span>
+                  {contact.unreadCount > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-[#25170c]">{contact.unreadCount}</span>}
+                </button>
+                <button
+                  onClick={() => toggleStar(contact)}
+                  className="mr-2 rounded-lg p-2 text-gray-400 hover:bg-white hover:text-amber-500"
+                  aria-label={contact.starred ? `Unstar ${contact.username}` : `Star ${contact.username}`}
+                  title={contact.starred ? 'Remove favorite' : 'Add favorite'}
+                >
+                  <Star className={`h-4 w-4 ${contact.starred ? 'fill-amber-400 text-amber-400' : ''}`} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <footer className="shrink-0 border-t border-[#202c2e] px-4 py-3 text-[11px] text-gray-400">
+          Conversations are kept for 7 days, then deleted automatically.
+        </footer>
+      </aside>
+
+      <section className={`min-w-0 flex-1 flex-col ${selectedId ? 'flex' : 'hidden md:flex'}`}>
+        {selectedContact ? (
+          <>
+            <header className="flex h-[68px] shrink-0 items-center gap-3 border-b border-[#263335] bg-[#0e1516] px-3 sm:px-6">
+              <button onClick={() => setSelectedId(null)} className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 md:hidden" aria-label="Back to contacts"><ChevronLeft className="h-5 w-5" /></button>
+              <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#23302d] font-semibold uppercase text-[#bfd1c7]">
+                {selectedContact.username.slice(0, 1)}
+                <span className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${onlineIds.has(selectedContact.id) ? 'bg-emerald-500' : 'bg-gray-300'}`} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-sm font-semibold">{selectedContact.username}</h2>
+                <p className={`text-xs ${onlineIds.has(selectedContact.id) ? 'text-emerald-700' : 'text-gray-500'}`}>{onlineIds.has(selectedContact.id) ? 'Online now' : 'Offline'}</p>
+              </div>
+              <button className="rounded-lg p-2 text-gray-400 hover:bg-gray-100" aria-label="Conversation options" title="Conversation options"><MoreHorizontal className="h-5 w-5" /></button>
+            </header>
+
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-8">
+              <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-end">
+                {selectedMessages.length === 0 ? (
+                  <div className="my-auto text-center">
+                    <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1a2021] text-[#efa64b] shadow-sm ring-1 ring-gray-200"><MessageCircle className="h-6 w-6" /></span>
+                    <h3 className="text-sm font-semibold text-gray-800">You’re connected with {selectedContact.username}</h3>
+                    <p className="mt-1 text-xs text-gray-500">Say hello to start a live conversation.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {selectedMessages.map(message => {
+                      const mine = message.senderId === user.id;
+                      return (
+                        <div key={message.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                          <div className={`max-w-[85%] break-words rounded-2xl px-4 py-2.5 sm:max-w-[70%] ${mine ? 'rounded-br-md bg-gradient-to-br from-amber-300 via-orange-400 to-orange-600 text-[#28170c]' : 'rounded-bl-md bg-[#1a2021] text-gray-800 shadow-sm ring-1 ring-gray-100'}`}>
+                            <p className="whitespace-pre-wrap text-sm leading-5">{message.text}</p>
+                            <div className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${mine ? 'text-white/70' : 'text-gray-400'}`}>
+                              <time>{new Date(message.sentAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
+                              {mine && <Check className="h-3 w-3" />}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <div ref={bottomRef} />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="shrink-0 border-t border-[#263335] bg-[#0e1516] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pb-4">
+              {!onlineIds.has(selectedContact.id) || connection !== 'connected' ? (
+                <div className="mx-auto flex max-w-3xl items-center justify-center gap-2 rounded-xl bg-gray-50 px-3 py-3 text-sm text-gray-500"><WifiOff className="h-4 w-4" />Chat is unavailable while either person is offline.</div>
+              ) : (
+                <form onSubmit={sendMessage} className="mx-auto max-w-3xl">
+                  <div className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-[#121b1c] p-2 focus-within:border-[#e58b3d] focus-within:ring-2 focus-within:ring-[#e58b3d]/10">
+                    <textarea
+                      value={draft}
+                      onChange={event => setDraft(event.target.value.slice(0, 2000))}
+                      onKeyDown={handleComposerKey}
+                      placeholder="Write a message..."
+                      rows={1}
+                      maxLength={2000}
+                      className="max-h-32 min-h-10 flex-1 resize-none bg-transparent px-2 py-2.5 text-sm leading-5 outline-none placeholder:text-gray-400"
+                      aria-label="Message"
+                    />
+                    <button type="submit" disabled={!draft.trim()} className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-300 via-orange-400 to-orange-600 text-[#28170c] transition-colors hover:brightness-105 disabled:bg-gray-200 disabled:bg-none disabled:text-gray-400" aria-label="Send message">
+                      <Send className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="flex justify-between px-2 pt-1.5">
+                    <p className="text-[10px] text-gray-400">Enter to send · Shift + Enter for a new line</p>
+                    <p className="text-[10px] tabular-nums text-gray-400">{draft.length}/2000</p>
+                  </div>
+                  {sendError && <p role="alert" className="px-2 pt-1 text-xs text-rose-600">{sendError}</p>}
+                </form>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="hidden h-full flex-col items-center justify-center text-center md:flex">
+            <span className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#1a2021] text-[#efa64b] shadow-sm ring-1 ring-gray-200"><MessageCircle className="h-7 w-7" /></span>
+            <h2 className="text-base font-semibold text-gray-800">Your live chat</h2>
+            <p className="mt-1 max-w-xs text-sm text-gray-500">Choose someone who’s online to start a conversation.</p>
+          </div>
+        )}
+      </section>
+    </main>
+  );
+}

@@ -108,7 +108,7 @@ export default function FloatingTimer() {
 
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className={`w-14 h-14 rounded-full flex items-center justify-center shadow-lg transition-all duration-300 hover:scale-105 ${
+          className={`w-14 h-14 rounded-full flex items-center justify-center shadow-lg transition-colors duration-300 ${
             isRunning 
               ? 'bg-slate-900 text-white animate-pulse' 
               : isOpen 

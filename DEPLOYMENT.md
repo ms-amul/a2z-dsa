@@ -1,69 +1,16 @@
 # Deployment Guide
 
-## 🚀 Deploy to Vercel (Recommended)
+## Deploy to a Persistent Node Host (Required for Chat)
 
-Vercel is the easiest way to deploy Next.js applications.
+Live chat uses Socket.IO through `server.js`. Deploy on a persistent Node.js host such as Railway, Render, or Fly.io. Vercel's serverless functions cannot host this socket server.
 
-### Method 1: Vercel Dashboard
+Configure these commands in the host:
 
-1. **Push to GitHub**
-   ```bash
-   git init
-   git add .
-   git commit -m "Initial commit"
-   git branch -M main
-   git remote add origin https://github.com/yourusername/a2zsheet-nextjs.git
-   git push -u origin main
-   ```
+- Build: `npm run build`
+- Start: `npm start`
+- Environment: `MONGODB_URI`, `JWT_SECRET`
 
-2. **Import to Vercel**
-   - Go to [vercel.com](https://vercel.com)
-   - Click "New Project"
-   - Import your GitHub repository
-   - Vercel will auto-detect Next.js
-
-3. **Configure Environment Variables**
-   
-   In Vercel dashboard, go to your project → Settings → Environment Variables
-   
-   Add:
-   ```
-   MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/a2zsheet
-   JWT_SECRET=your-super-secret-jwt-key
-   ```
-
-4. **Deploy**
-   - Click "Deploy"
-   - Wait 2-3 minutes
-   - Your app is live! 🎉
-
-### Method 2: Vercel CLI
-
-```bash
-# Install Vercel CLI
-npm install -g vercel
-
-# Login to Vercel
-vercel login
-
-# Deploy
-vercel
-
-# Follow the prompts:
-# - Set up and deploy? Y
-# - Which scope? (your account)
-# - Link to existing project? N
-# - Project name? a2zsheet
-# - Directory? ./
-# - Override settings? N
-
-# Add environment variables
-vercel env add MONGODB_URI
-vercel env add JWT_SECRET
-
-# Deploy to production
-vercel --prod
-```
+Run one application instance. Presence is held in process memory, and messages are transient: they are never written to the database and disappear when a participant disconnects or the server restarts. Multiple instances require a shared Socket.IO adapter and coordinated presence service, which are not configured here.
 
 ## 🌐 Deploy to Other Platforms
 
