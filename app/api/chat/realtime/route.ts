@@ -39,9 +39,14 @@ function readSocketData(data: WebSocketData) {
   return '';
 }
 
-async function activeUserIds() {
-  const rows = await ChatPresence.find({ expiresAt: { $gt: new Date() } }).distinct('userId');
-  return rows.map(id => id.toString());
+async function activeUsers() {
+  const rows = await ChatPresence.find({ expiresAt: { $gt: new Date() } }).select('userId username').lean();
+  const users = new Map<string, { id: string; username: string }>();
+  for (const row of rows) {
+    const id = row.userId.toString();
+    if (!users.has(id)) users.set(id, { id, username: row.username });
+  }
+  return [...users.values()];
 }
 
 export async function GET() {
@@ -52,7 +57,7 @@ export async function GET() {
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let polling = false;
     let lastMessageId = new mongoose.Types.ObjectId();
-    let previousOnlineIds = new Set<string>();
+    let previousOnlineUsers = new Map<string, { id: string; username: string }>();
 
     socket.on('message', async (data: WebSocketData) => {
       let message: Record<string, unknown>;
@@ -87,12 +92,16 @@ export async function GET() {
 
           user = { id: account._id.toString(), username: account.username };
           await ChatPresence.create({ userId: user.id, socketId, username: user.username, expiresAt: new Date(Date.now() + presenceTtlMs) });
-          previousOnlineIds = new Set(await activeUserIds());
+          previousOnlineUsers = new Map((await activeUsers()).map(activeUser => [activeUser.id, activeUser]));
           lastMessageId = new mongoose.Types.ObjectId();
           if (authTimer) clearTimeout(authTimer);
           authTimer = null;
           send(socket, { type: 'auth:ok', user });
-          send(socket, { type: 'presence:list', userIds: [...previousOnlineIds] });
+          send(socket, {
+            type: 'presence:list',
+            userIds: [...previousOnlineUsers.keys()],
+            users: [...previousOnlineUsers.values()]
+          });
 
           pollTimer = setInterval(async () => {
             if (polling || !user || socket.readyState !== 1) return;
@@ -100,14 +109,14 @@ export async function GET() {
             try {
               const now = new Date();
               await ChatPresence.updateOne({ socketId }, { $set: { expiresAt: new Date(Date.now() + presenceTtlMs) } });
-              const onlineIds = new Set(await activeUserIds());
-              for (const id of onlineIds) {
-                if (!previousOnlineIds.has(id)) send(socket, { type: 'presence:update', userId: id, online: true });
+              const onlineUsers = new Map((await activeUsers()).map(activeUser => [activeUser.id, activeUser]));
+              for (const [id, activeUser] of onlineUsers) {
+                if (!previousOnlineUsers.has(id)) send(socket, { type: 'presence:update', userId: id, username: activeUser.username, online: true });
               }
-              for (const id of previousOnlineIds) {
-                if (!onlineIds.has(id)) send(socket, { type: 'presence:update', userId: id, online: false });
+              for (const [id, activeUser] of previousOnlineUsers) {
+                if (!onlineUsers.has(id)) send(socket, { type: 'presence:update', userId: id, username: activeUser.username, online: false });
               }
-              previousOnlineIds = onlineIds;
+              previousOnlineUsers = onlineUsers;
 
               const newMessages = await ChatMessage.find({
                 _id: { $gt: lastMessageId },
@@ -166,11 +175,6 @@ export async function GET() {
 
         try {
           await connectDB();
-          const online = await ChatPresence.exists({ userId: recipientId, expiresAt: { $gt: new Date() } });
-          if (!online) {
-            send(socket, { type: 'chat:sent', clientId, success: false, error: 'This user is offline.' });
-            return;
-          }
           const stored = await ChatMessage.create({ senderId: user.id, senderUsername: user.username, recipientId, text });
           send(socket, { type: 'chat:sent', clientId, success: true });
           // The sender also receives the persisted message via its normal database poll.

@@ -17,7 +17,6 @@ export async function GET(request: NextRequest) {
     const users = await User.find(query)
       .select('_id username')
       .sort({ username: 1 })
-      .limit(200)
       .lean();
 
     return NextResponse.json({
