@@ -65,11 +65,13 @@ export async function GET() {
 
       if (!user) {
         if (message.type !== 'auth' || typeof message.token !== 'string') {
+          console.warn('Vercel realtime closed a connection without an auth token.');
           socket.close(4401, 'Authentication required');
           return;
         }
         const tokenPayload = verifyToken(message.token);
         if (!tokenPayload) {
+          console.warn('Vercel realtime rejected an invalid or expired JWT.');
           socket.close(4401, 'Invalid session');
           return;
         }
@@ -78,6 +80,7 @@ export async function GET() {
           await connectDB();
           const account = await User.findByIdAndUpdate(tokenPayload.userId, { lastActive: new Date() }).select('_id username');
           if (!account) {
+            console.warn('Vercel realtime JWT user was not found in the configured MongoDB database.');
             socket.close(4401, 'Account no longer exists');
             return;
           }

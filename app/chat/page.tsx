@@ -153,7 +153,9 @@ export default function ChatPage() {
           setConnection('disconnected');
           setOnlineIds(new Set());
           if (event.code === 4401) {
-            setConnectionIssue('Your session is invalid or expired. Sign out and sign in again.');
+            setConnectionIssue(event.reason
+              ? `WebSocket authentication failed: ${event.reason}`
+              : 'WebSocket authentication failed. Check the realtime function logs.');
             return;
           }
           if (!cancelled) {
