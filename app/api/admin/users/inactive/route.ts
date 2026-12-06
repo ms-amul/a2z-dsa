@@ -30,10 +30,15 @@ export async function GET(request: NextRequest) {
     const adminId = await authorizeAdmin(request);
     if (!adminId) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
 
-    const requestedMonths = Number(new URL(request.url).searchParams.get('months')) || 3;
-    const months = Math.min(36, Math.max(1, requestedMonths));
+    const searchParams = new URL(request.url).searchParams;
+    const requestedPeriod = searchParams.get('period');
+    const legacyMonths = Number(searchParams.get('months')) || 3;
+    const period = ['7d', '1m', '3m', '6m', '12m'].includes(requestedPeriod || '')
+      ? requestedPeriod!
+      : `${Math.min(36, Math.max(1, legacyMonths))}m`;
     const cutoff = new Date();
-    cutoff.setMonth(cutoff.getMonth() - months);
+    if (period === '7d') cutoff.setDate(cutoff.getDate() - 7);
+    else cutoff.setMonth(cutoff.getMonth() - Number.parseInt(period, 10));
 
     const users: any[] = await User.find().select('username role createdAt lastActive').lean();
     const userIds = users.map(user => user._id.toString());
@@ -81,7 +86,7 @@ export async function GET(request: NextRequest) {
       }];
     }).sort((left, right) => left.lastActive.getTime() - right.lastActive.getTime());
 
-    return NextResponse.json({ success: true, months, cutoff, users: inactiveUsers });
+    return NextResponse.json({ success: true, period, cutoff, users: inactiveUsers });
   } catch (error) {
     console.error('Inactive users fetch error:', error);
     return NextResponse.json({ error: 'Unable to load inactive users' }, { status: 500 });

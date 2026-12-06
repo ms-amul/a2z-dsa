@@ -359,7 +359,7 @@ function TopicRow({
   const availableLinks = LINK_PLATFORMS.filter(p => topic[p.key as LinkKey]);
 
   return (
-    <div className={`group flex items-center gap-3 sm:gap-4 p-3 sm:p-4 transition-all duration-300 relative overflow-hidden ${!isLast ? 'border-b border-slate-100' : ''} ${isSolved ? 'bg-slate-50/80' : 'hover:bg-slate-50/50'}`}>
+    <div className={`group relative flex flex-wrap items-start gap-x-3 gap-y-2 overflow-hidden p-3 transition-all duration-300 sm:flex-nowrap sm:items-center sm:gap-4 sm:p-4 ${!isLast ? 'border-b border-slate-100' : ''} ${isSolved ? 'bg-slate-50/80' : 'hover:bg-slate-50/50'}`}>
       {isSolved && (
         <motion.div 
           initial={{ width: 0 }}
@@ -370,7 +370,8 @@ function TopicRow({
 
       <button
         onClick={onToggle}
-        className={`relative flex-shrink-0 transition-colors duration-200 ${isSolved ? 'text-slate-900' : 'text-slate-300 hover:text-slate-400'}`}
+        aria-label={isSolved ? `Mark ${topic.question_title} as unsolved` : `Mark ${topic.question_title} as solved`}
+        className={`relative mt-0.5 flex-shrink-0 transition-colors duration-200 sm:mt-0 ${isSolved ? 'text-slate-900' : 'text-slate-300 hover:text-slate-400'}`}
       >
         {isSolved ? (
           <div className="relative">
@@ -388,13 +389,13 @@ function TopicRow({
       </button>
       
       <div className={`flex-1 min-w-0 transition-all duration-300 ${isSolved ? 'opacity-60 translate-x-1' : 'opacity-100'}`}>
-        <h4 className={`text-sm sm:text-base font-bold truncate transition-colors duration-300 ${isSolved ? 'text-slate-600' : 'text-slate-900'}`}>
+        <h4 className={`break-words text-[13px] font-semibold leading-5 transition-colors duration-300 sm:truncate sm:text-base sm:font-bold sm:leading-normal ${isSolved ? 'text-slate-600' : 'text-slate-900'}`}>
           {topic.question_title}
         </h4>
         {tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mt-1.5">
+          <div className="mt-1.5 flex flex-wrap gap-1">
             {tags.slice(0, 3).map(tag => (
-              <span key={tag} className={`px-1.5 py-0.5 rounded text-[10px] font-bold tracking-wide uppercase transition-colors ${isSolved ? 'bg-slate-200/50 text-slate-500' : 'bg-slate-100 text-slate-500'}`}>
+              <span key={tag} className={`rounded-md px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-3 tracking-wide transition-colors sm:text-[10px] ${isSolved ? 'bg-slate-200/50 text-slate-500' : 'bg-slate-100 text-slate-500'}`}>
                 {tag}
               </span>
             ))}
@@ -402,23 +403,26 @@ function TopicRow({
         )}
       </div>
 
-      <div className={`flex items-center gap-1 sm:gap-2 transition-opacity duration-300 ${isSolved ? 'opacity-40 group-hover:opacity-100' : 'opacity-100'}`}>
-        {availableLinks.map(p => {
-          const Icon = p.Icon;
-          return (
-            <a
-              key={p.key}
-              href={topic[p.key as LinkKey] as string}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={p.label}
-              className={`p-1.5 rounded-lg transition-colors hover:bg-slate-100 ${p.color}`}
-            >
-              <Icon className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
-            </a>
-          );
-        })}
-      </div>
+      {availableLinks.length > 0 && (
+        <div className={`ml-8 flex w-[calc(100%-2rem)] items-center justify-end gap-1 rounded-lg bg-slate-50 p-1 transition-opacity duration-300 sm:ml-0 sm:w-auto sm:gap-2 sm:bg-transparent sm:p-0 ${isSolved ? 'sm:opacity-40 sm:group-hover:opacity-100' : 'opacity-100'}`}>
+          {availableLinks.map(p => {
+            const Icon = p.Icon;
+            return (
+              <a
+                key={p.key}
+                href={topic[p.key as LinkKey] as string}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={p.label}
+                aria-label={`Open ${topic.question_title} on ${p.label}`}
+                className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-white sm:h-auto sm:w-auto sm:rounded-lg sm:p-1.5 ${p.color}`}
+              >
+                <Icon className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
+              </a>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
