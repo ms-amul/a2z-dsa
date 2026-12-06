@@ -9,6 +9,8 @@ Vercel Functions support WebSockets in public beta. This app uses `upgradeWebSoc
 3. Redeploy. Production builds automatically use the Vercel WebSocket transport; no chat transport environment variable is required.
 4. Test with two accounts. Check `/api/chat/realtime` through the browser WebSocket connection; the client reconnects when a function reaches its duration limit.
 
+Admin visit details also record Vercel's IP-derived latitude and longitude. The network organization is looked up through IPinfo and cached with the visit records for up to 30 days. `IPINFO_TOKEN` is optional but recommended to use your own lookup quota; set it as a private Vercel environment variable. Organization lookup failures do not prevent visit tracking.
+
 WebSockets are currently in public beta. Connections are capped by the function duration (300 seconds on Hobby; 800 seconds by default on Pro/Enterprise), so reconnects are normal. MongoDB is used for cross-instance presence and message delivery polling; this avoids a separate Redis service but adds periodic database reads. Chat history expires after seven days.
 
 For local testing of Vercel's WebSocket route, use Vercel CLI 54.14.2 or newer with `npx vercel dev`, and provide `MONGODB_URI`, `JWT_SECRET`, and `NEXT_PUBLIC_CHAT_TRANSPORT=vercel`.
