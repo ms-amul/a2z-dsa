@@ -47,6 +47,8 @@ export default function ChatPage() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const selectedContact = contacts.find(contact => contact.id === selectedId) || null;
   const unreadTotal = contacts.reduce((total, contact) => total + contact.unreadCount, 0);
+  const useVercelTransport = process.env.NODE_ENV === 'production'
+    || process.env.NEXT_PUBLIC_CHAT_TRANSPORT === 'vercel';
 
   useEffect(() => {
     if (!isLoading && !user) router.replace('/');
@@ -87,11 +89,6 @@ export default function ChatPage() {
         ? { ...contact, unreadCount: notification.unreadCount }
         : contact));
     };
-
-    // Vercel production deployments always use the native WebSocket route.
-    // Keep the public opt-in only for testing that route in local development.
-    const useVercelTransport = process.env.NODE_ENV === 'production'
-      || process.env.NEXT_PUBLIC_CHAT_TRANSPORT === 'vercel';
 
     if (useVercelTransport) {
       let reconnectDelay = 1000;
@@ -367,12 +364,14 @@ export default function ChatPage() {
           ) : visibleContacts.length === 0 ? (
               <div className="px-5 py-10 text-center text-sm text-gray-500">
                 {connection === 'unconfigured'
-                  ? 'Enable Fluid Compute, configure MongoDB and JWT_SECRET in Vercel, and redeploy.'
+                  ? 'Enable Fluid Compute, configure MONGODB_URI and JWT_SECRET in Vercel, and redeploy.'
                   : connection === 'connected'
                     ? 'No one is online right now.'
                     : connection === 'connecting'
                       ? 'Connecting to people…'
-                      : 'Realtime server is unreachable. Check that it is running and allows this site in ALLOWED_ORIGINS.'}
+                      : useVercelTransport
+                        ? connectionIssue || 'Vercel WebSocket is disconnected. Confirm Fluid Compute is enabled and check the /api/chat/realtime function logs.'
+                        : 'Socket.IO server is unreachable. Check that the realtime server is running and allows this site in ALLOWED_ORIGINS.'}
               </div>
           ) : visibleContacts.map(contact => {
             const online = onlineIds.has(contact.id);
