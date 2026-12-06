@@ -5,7 +5,11 @@ const SiteVisitSchema = new mongoose.Schema({
   city: { type: String, default: null },
   region: { type: String, default: null },
   country: { type: String, default: null },
+  latitude: { type: Number, default: null },
+  longitude: { type: Number, default: null },
   network: {
+    organization: { type: String, default: null },
+    organizationLookupAt: { type: Date, default: null },
     forwardedFor: { type: String, default: null },
     edgeProvider: { type: String, default: null },
     edgeId: { type: String, default: null },

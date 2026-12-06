@@ -17,6 +17,27 @@ function readLocationHeader(value: string | null) {
   }
 }
 
+function readCoordinate(value: string | null) {
+  if (!value) return null;
+  const coordinate = Number(value);
+  return Number.isFinite(coordinate) ? coordinate : null;
+}
+
+async function lookupOrganization(ipAddress: string | null) {
+  if (!ipAddress) return { organization: null, lookupAt: null };
+  const lookupAt = new Date();
+  try {
+    const url = new URL(`https://api.ipinfo.io/lite/${encodeURIComponent(ipAddress)}`);
+    if (process.env.IPINFO_TOKEN) url.searchParams.set('token', process.env.IPINFO_TOKEN);
+    const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(1500) });
+    if (!response.ok) return { organization: null, lookupAt };
+    const data = await response.json() as { as_name?: unknown };
+    return { organization: typeof data.as_name === 'string' ? data.as_name.slice(0, 200) : null, lookupAt };
+  } catch {
+    return { organization: null, lookupAt };
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const headers = request.headers;
@@ -33,12 +54,28 @@ export async function POST(request: NextRequest) {
       { new: true, select: '_id' }
     ) : null;
 
+    const now = new Date();
+    const cachedGeo = ipAddress ? await SiteVisit.findOne({
+      ipAddress,
+      expiresAt: { $gt: now },
+      'network.organizationLookupAt': { $gt: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000) }
+    }).sort({ visitedAt: -1 }).select('network.organization network.organizationLookupAt').lean() as {
+      network?: { organization?: string | null; organizationLookupAt?: Date | null };
+    } | null : null;
+    const geo = cachedGeo
+      ? { organization: cachedGeo.network?.organization ?? null, lookupAt: cachedGeo.network?.organizationLookupAt ?? now }
+      : await lookupOrganization(ipAddress);
+
     const visit = await SiteVisit.create({
       ipAddress,
       city: readLocationHeader(headers.get('x-vercel-ip-city') || headers.get('cf-ipcity')),
       region: readLocationHeader(headers.get('x-vercel-ip-country-region')),
       country: readLocationHeader(headers.get('x-vercel-ip-country') || headers.get('cf-ipcountry')),
+      latitude: readCoordinate(headers.get('x-vercel-ip-latitude')),
+      longitude: readCoordinate(headers.get('x-vercel-ip-longitude')),
       network: {
+        organization: geo.organization,
+        organizationLookupAt: geo.lookupAt,
         forwardedFor: readHeader(headers.get('x-forwarded-for'), 500),
         edgeProvider: headers.has('cf-ray') ? 'Cloudflare' : headers.has('x-vercel-id') ? 'Vercel' : headers.has('via') ? 'Proxy' : null,
         edgeId: readHeader(headers.get('cf-ray') || headers.get('x-vercel-id')),

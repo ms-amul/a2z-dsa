@@ -45,6 +45,7 @@ interface VisitNetworkInfo {
   mobile?: string | null;
   language?: string | null;
   referrer?: string | null;
+  organization?: string | null;
 }
 
 interface AdminVisit {
@@ -52,6 +53,11 @@ interface AdminVisit {
   username: string;
   ipAddress: string;
   location: string;
+  city?: string | null;
+  region?: string | null;
+  country?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   visitedAt: string;
   visitCount: number;
   network?: VisitNetworkInfo | null;
@@ -61,6 +67,11 @@ interface VisitHistoryItem {
   id: string;
   ipAddress: string;
   location: string;
+  city?: string | null;
+  region?: string | null;
+  country?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   visitedAt: string;
   network?: VisitNetworkInfo | null;
 }
@@ -751,6 +762,12 @@ export default function AdminDashboard() {
                                 <summary className="cursor-pointer text-xs font-medium text-orange-700">Connection details</summary>
                                 <dl className="mt-3 grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
                                   {[
+                                    ['City', entry.city],
+                                    ['Region', entry.region],
+                                    ['Country', entry.country],
+                                    ['Latitude', entry.latitude],
+                                    ['Longitude', entry.longitude],
+                                    ['Organization', entry.network?.organization],
                                     ['Forwarded IP chain', entry.network?.forwardedFor],
                                     ['Network edge', [entry.network?.edgeProvider, entry.network?.edgeId].filter(Boolean).join(' · ')],
                                     ['Host / protocol', [entry.network?.host, entry.network?.protocol].filter(Boolean).join(' · ')],

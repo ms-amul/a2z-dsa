@@ -59,6 +59,11 @@ export async function GET(request: NextRequest) {
           id: visit._id.toString(),
           ipAddress: visit.ipAddress || 'Unavailable',
           location: [visit.city, visit.region, visit.country].filter(Boolean).join(', ') || 'Unavailable',
+          city: visit.city || null,
+          region: visit.region || null,
+          country: visit.country || null,
+          latitude: visit.latitude ?? null,
+          longitude: visit.longitude ?? null,
           network: visit.network || null,
           visitedAt: visit.visitedAt
         })),
@@ -114,6 +119,11 @@ export async function GET(request: NextRequest) {
         username: visit.username,
         ipAddress: visit.ipAddress || 'Unavailable',
         location: [visit.city, visit.region, visit.country].filter(Boolean).join(', ') || 'Unavailable',
+        city: visit.city || null,
+        region: visit.region || null,
+        country: visit.country || null,
+        latitude: visit.latitude ?? null,
+        longitude: visit.longitude ?? null,
         network: visit.network || null,
         visitedAt: visit.visitedAt,
         visitCount: visit.visitCount
