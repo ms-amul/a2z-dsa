@@ -34,6 +34,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    user.lastActive = new Date();
+    await user.save();
+
     const token = signToken(user._id.toString());
 
     return NextResponse.json({

@@ -7,8 +7,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search, BookOpen, LogOut, CheckCircle2, Circle,
   Youtube, Menu, X, ExternalLink, PenLine, BrainCircuit,
-  Target, Check, Clock3, ChevronDown, ChevronRight, Clock,
-  Calendar
+  Target, Check, Clock3, ChevronDown, ChevronRight, Clock, MessageCircle, ShieldAlert,
+  Calendar, UserRound
 } from 'lucide-react';
 import { SiLeetcode, SiGeeksforgeeks, SiCodingninjas } from 'react-icons/si';
 import { useAuth } from '@/app/context/AuthContext';
@@ -45,6 +45,7 @@ function DashboardContent({ sheetData }: DashboardProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showContest, setShowContest] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   const stepParam = searchParams.get('step');
   const activeStepNo = stepParam ? parseInt(stepParam, 10) : (sheetData[0]?.step_no || 1);
@@ -196,27 +197,71 @@ function DashboardContent({ sheetData }: DashboardProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <Link
-              href="/planly"
-              className="flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-900 rounded-full text-sm font-bold transition-colors"
-            >
-              <Calendar className="w-4 h-4" />
-              <span className="hidden sm:inline">Planly</span>
-            </Link>
-            <button
-              onClick={() => setShowContest(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-full text-sm font-bold transition-colors shadow-sm"
-            >
-              <BrainCircuit className="w-4 h-4" />
-              <span className="hidden sm:inline">Contest</span>
-            </button>
-            <div className="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-sm font-bold text-slate-700 uppercase">
-              {user?.username?.charAt(0) || 'U'}
+          <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-3 md:flex">
+              <Link href="/chat" className="flex items-center gap-2 rounded-full bg-orange-50 px-3 py-2 text-sm font-bold text-orange-800 transition-colors hover:bg-orange-100">
+                <MessageCircle className="h-4 w-4" /> Chat
+              </Link>
+              {user?.role === 'admin' && (
+                <Link href="/admin" className="flex items-center gap-2 rounded-full bg-rose-50 px-3 py-2 text-sm font-bold text-rose-800 transition-colors hover:bg-rose-100">
+                  <ShieldAlert className="h-4 w-4" /> Admin
+                </Link>
+              )}
+              <Link href="/planly" className="flex items-center gap-2 rounded-full bg-slate-100 px-4 py-2 text-sm font-bold text-slate-900 transition-colors hover:bg-slate-200">
+                <Calendar className="h-4 w-4" /> Planly
+              </Link>
+              <button onClick={() => setShowContest(true)} className="flex items-center gap-2 rounded-full bg-slate-900 px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-slate-800">
+                <BrainCircuit className="h-4 w-4" /> Contest
+              </button>
+              <div className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-100 text-sm font-bold uppercase text-slate-700">
+                {user?.username?.charAt(0) || 'U'}
+              </div>
+              <button onClick={logout} className="rounded-full p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700" aria-label="Log out" title="Log out">
+                <LogOut className="h-4 w-4" />
+              </button>
             </div>
-            <button onClick={logout} className="p-2 text-slate-400 hover:text-slate-700 transition-colors rounded-full hover:bg-slate-100">
-              <LogOut className="w-4 h-4" />
-            </button>
+
+            <div className="relative md:hidden">
+              <button
+                onClick={() => setAccountMenuOpen(open => !open)}
+                aria-expanded={accountMenuOpen}
+                aria-haspopup="menu"
+                aria-label="Open account menu"
+                className="flex h-10 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 py-1 pl-1 pr-2.5 text-slate-700 transition-colors hover:bg-slate-200"
+              >
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-900 text-xs font-bold uppercase text-white">{user?.username?.charAt(0) || 'U'}</span>
+                <ChevronDown className={`h-4 w-4 transition-transform ${accountMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {accountMenuOpen && (
+                <div role="menu" className="absolute right-0 top-12 z-50 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                  <div className="border-b border-slate-100 px-4 py-3">
+                    <p className="truncate text-sm font-semibold text-slate-900">{user?.username}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">Account menu</p>
+                  </div>
+                  <div className="p-1.5">
+                    <Link role="menuitem" href="/chat" onClick={() => setAccountMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50">
+                      <MessageCircle className="h-4 w-4" /> Chat
+                    </Link>
+                    <Link role="menuitem" href="/planly" onClick={() => setAccountMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50">
+                      <Calendar className="h-4 w-4" /> Planly
+                    </Link>
+                    <button role="menuitem" onClick={() => { setAccountMenuOpen(false); setShowContest(true); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50">
+                      <BrainCircuit className="h-4 w-4" /> Contest
+                    </button>
+                    {user?.role === 'admin' && (
+                      <Link role="menuitem" href="/admin" onClick={() => setAccountMenuOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50">
+                        <ShieldAlert className="h-4 w-4" /> Admin
+                      </Link>
+                    )}
+                  </div>
+                  <div className="border-t border-slate-100 p-1.5">
+                    <button role="menuitem" onClick={() => { setAccountMenuOpen(false); logout(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-rose-700 hover:bg-rose-50">
+                      <LogOut className="h-4 w-4" /> Log out
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -325,7 +370,7 @@ function TopicRow({
 
       <button
         onClick={onToggle}
-        className={`relative flex-shrink-0 transition-transform duration-300 active:scale-90 ${isSolved ? 'text-slate-900 scale-110' : 'text-slate-300 hover:text-slate-400'}`}
+        className={`relative flex-shrink-0 transition-colors duration-200 ${isSolved ? 'text-slate-900' : 'text-slate-300 hover:text-slate-400'}`}
       >
         {isSolved ? (
           <div className="relative">

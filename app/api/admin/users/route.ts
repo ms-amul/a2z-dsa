@@ -52,6 +52,7 @@ export async function GET(request: NextRequest) {
         username: u.username,
         role: u.role,
         planlyAccess: u.planlyAccess,
+        lastActive: u.lastActive || null,
         createdAt: u.createdAt
       })),
       total,

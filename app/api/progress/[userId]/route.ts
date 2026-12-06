@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/app/lib/mongodb';
 import Progress from '@/app/models/Progress';
+import User from '@/app/models/User';
 import { getTokenFromRequest, verifyToken } from '@/app/lib/auth';
 
 export async function GET(
@@ -72,6 +73,7 @@ export async function POST(
       { solvedMap, updatedAt: new Date() },
       { upsert: true, new: true }
     );
+    await User.findByIdAndUpdate(params.userId, { lastActive: new Date() });
 
     return NextResponse.json({ success: true });
   } catch (error) {

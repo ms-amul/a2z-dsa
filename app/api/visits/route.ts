@@ -27,19 +27,77 @@ export async function POST(request: NextRequest) {
     const payload = token ? verifyToken(token) : null;
 
     await connectDB();
-    const user = payload ? await User.findById(payload.userId).select('_id') : null;
+    const user = payload ? await User.findByIdAndUpdate(
+      payload.userId,
+      { lastActive: new Date() },
+      { new: true, select: '_id' }
+    ) : null;
 
-    await SiteVisit.create({
+    const visit = await SiteVisit.create({
       ipAddress,
       city: readLocationHeader(headers.get('x-vercel-ip-city') || headers.get('cf-ipcity')),
       region: readLocationHeader(headers.get('x-vercel-ip-country-region')),
       country: readLocationHeader(headers.get('x-vercel-ip-country') || headers.get('cf-ipcountry')),
+      network: {
+        forwardedFor: readHeader(headers.get('x-forwarded-for'), 500),
+        edgeProvider: headers.has('cf-ray') ? 'Cloudflare' : headers.has('x-vercel-id') ? 'Vercel' : headers.has('via') ? 'Proxy' : null,
+        edgeId: readHeader(headers.get('cf-ray') || headers.get('x-vercel-id')),
+        host: readHeader(headers.get('x-forwarded-host') || headers.get('host')),
+        protocol: readProtocol(request),
+        userAgent: readHeader(headers.get('user-agent')),
+        browserHints: readHeader(headers.get('sec-ch-ua')),
+        platform: readHeader(headers.get('sec-ch-ua-platform')?.replace(/"/g, '')),
+        mobile: readHeader(headers.get('sec-ch-ua-mobile')),
+        language: readHeader(headers.get('accept-language')),
+        referrer: readReferrer(headers.get('referer'))
+      },
       userId: user?._id ?? null
     });
 
-    return NextResponse.json({ success: true }, { status: 201 });
+    const visitorFilter = user?._id
+      ? { userId: user._id }
+      : { userId: null, ipAddress };
+    const visitsToRemove = await SiteVisit.find(visitorFilter)
+      .sort({ visitedAt: -1, _id: -1 })
+      .skip(10)
+      .select('_id')
+      .lean();
+
+    if (visitsToRemove.length) {
+      await SiteVisit.deleteMany({ _id: { $in: visitsToRemove.map(item => item._id) } });
+    }
+
+    return NextResponse.json({ success: true, visitId: visit._id.toString() }, { status: 201 });
   } catch (error) {
     console.error('Visit logging error:', error);
     return NextResponse.json({ error: 'Unable to record visit' }, { status: 500 });
   }
+}
+
+function readHeader(value: string | null | undefined, maxLength = 300) {
+  return value?.replace(/[\r\n]/g, ' ').trim().slice(0, maxLength) || null;
+}
+
+function readReferrer(value: string | null) {
+  if (!value) return null;
+  try {
+    const referrer = new URL(value);
+    return `${referrer.origin}${referrer.pathname}`.slice(0, 300);
+  } catch {
+    return null;
+  }
+}
+
+function readProtocol(request: NextRequest) {
+  const forwardedProtocol = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+  if (forwardedProtocol === 'http' || forwardedProtocol === 'https') return forwardedProtocol;
+
+  try {
+    const visitor = JSON.parse(request.headers.get('cf-visitor') || '{}');
+    if (visitor.scheme === 'http' || visitor.scheme === 'https') return visitor.scheme;
+  } catch {
+    return request.nextUrl.protocol.replace(':', '') || null;
+  }
+
+  return request.nextUrl.protocol.replace(':', '') || null;
 }
