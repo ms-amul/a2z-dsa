@@ -1,16 +1,21 @@
 # Deployment Guide
 
-## Deploy to a Persistent Node Host (Required for Chat)
+## Deploy Realtime Chat on Vercel
 
-Live chat uses Socket.IO through `server.js`. Deploy on a persistent Node.js host such as Railway, Render, or Fly.io. Vercel's serverless functions cannot host this socket server.
+Vercel Functions support WebSockets in public beta. This app uses `upgradeWebSocket()` from `@vercel/functions`. MongoDB stores seven-day message history and short-lived presence records; each WebSocket checks MongoDB periodically for new messages and presence changes so separate function instances can coordinate without Redis.
 
-Configure these commands in the host:
+1. Enable **Fluid Compute** in Vercel project settings if the project predates April 23, 2025.
+2. Configure `MONGODB_URI` and `JWT_SECRET` in Vercel.
+3. Set `NEXT_PUBLIC_CHAT_TRANSPORT=vercel` for Production and Preview, then redeploy. The client bundles this public setting at build time.
+4. Test with two accounts. Check `/api/chat/realtime` through the browser WebSocket connection; the client reconnects when a function reaches its duration limit.
 
-- Build: `npm run build`
-- Start: `npm start`
-- Environment: `MONGODB_URI`, `JWT_SECRET`
+WebSockets are currently in public beta. Connections are capped by the function duration (300 seconds on Hobby; 800 seconds by default on Pro/Enterprise), so reconnects are normal. MongoDB is used for cross-instance presence and message delivery polling; this avoids a separate Redis service but adds periodic database reads. Chat history expires after seven days.
 
-Run one application instance. Presence is held in process memory, and messages are transient: they are never written to the database and disappear when a participant disconnects or the server restarts. Multiple instances require a shared Socket.IO adapter and coordinated presence service, which are not configured here.
+For local testing of Vercel's WebSocket route, use Vercel CLI 54.14.2 or newer with `npx vercel dev`, and provide `MONGODB_URI`, `JWT_SECRET`, and `NEXT_PUBLIC_CHAT_TRANSPORT=vercel`.
+
+## Other Hosting
+
+For a persistent Node host, `npm run build` followed by `npm start` starts the Next.js app and the local Socket.IO server together. Its presence is process-local, so run one instance unless you configure a shared Socket.IO adapter.
 
 ## 🌐 Deploy to Other Platforms
 

@@ -37,10 +37,12 @@ export default function ChatPage() {
   const [messages, setMessages] = useState<Record<string, ChatMessage[]>>({});
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState('');
-  const [connection, setConnection] = useState<'connecting' | 'connected' | 'disconnected'>('connecting');
+  const [connection, setConnection] = useState<'connecting' | 'connected' | 'disconnected' | 'unconfigured'>('connecting');
+  const [connectionIssue, setConnectionIssue] = useState('');
   const [loadingContacts, setLoadingContacts] = useState(true);
   const [sendError, setSendError] = useState('');
-  const socketRef = useRef<Socket | null>(null);
+  const socketRef = useRef<Socket | WebSocket | null>(null);
+  const pendingSendsRef = useRef(new Map<string, string>());
   const selectedIdRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const selectedContact = contacts.find(contact => contact.id === selectedId) || null;
@@ -55,19 +57,12 @@ export default function ChatPage() {
 
     let cancelled = false;
     const token = localStorage.getItem('token');
-    const socket = io({ auth: { token }, reconnection: true, reconnectionAttempts: Infinity, timeout: 10000 });
-    socketRef.current = socket;
+    let disposeRealtime: () => void = () => {};
 
-    socket.on('connect', () => setConnection('connected'));
-    socket.on('disconnect', () => {
-      setConnection('disconnected');
-      setOnlineIds(new Set());
-    });
-    socket.on('connect_error', () => setConnection('disconnected'));
-    socket.on('presence:list', (presence: PresenceUser[]) => {
-      setOnlineIds(new Set(presence.filter(item => item.id !== user.id).map(item => item.id)));
-    });
-    socket.on('chat:message', (message: ChatMessage) => {
+    const handlePresence = (userIds: string[]) => {
+      setOnlineIds(new Set(userIds.filter(id => id !== user.id)));
+    };
+    const handleIncomingMessage = (message: ChatMessage) => {
       const peerId = message.senderId === user.id ? message.recipientId : message.senderId;
       setMessages(current => {
         const existing = current[peerId] || [];
@@ -85,13 +80,126 @@ export default function ChatPage() {
           setContacts(current => current.map(contact => contact.id === peerId ? { ...contact, unreadCount: 0 } : contact));
         }).catch(() => undefined);
       }
-    });
-    socket.on('chat:unread', (notification: { userId: string; unreadCount: number }) => {
+    };
+    const handleUnread = (notification: { userId: string; unreadCount: number }) => {
       if (selectedIdRef.current === notification.userId) return;
       setContacts(current => current.map(contact => contact.id === notification.userId
         ? { ...contact, unreadCount: notification.unreadCount }
         : contact));
-    });
+    };
+
+    if (process.env.NEXT_PUBLIC_CHAT_TRANSPORT === 'vercel') {
+      let reconnectDelay = 1000;
+      let reconnectTimer: number | undefined;
+      let heartbeatTimer: number | undefined;
+      const endpoint = new URL('/api/chat/realtime', window.location.origin);
+      endpoint.protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+
+      const connect = () => {
+        if (cancelled) return;
+        const socket = new WebSocket(endpoint);
+        socketRef.current = socket;
+
+        socket.onopen = () => {
+          socket.send(JSON.stringify({ type: 'auth', token }));
+        };
+        socket.onmessage = event => {
+          try {
+            const message = JSON.parse(String(event.data));
+            if (message.type === 'auth:ok') {
+              setConnection('connected');
+              setConnectionIssue('');
+              reconnectDelay = 1000;
+              heartbeatTimer = window.setInterval(() => {
+                if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'heartbeat' }));
+              }, 15000);
+            } else if (message.type === 'presence:list') {
+              handlePresence(message.userIds || []);
+            } else if (message.type === 'presence:update') {
+              setOnlineIds(current => {
+                const next = new Set(current);
+                if (message.online && message.userId !== user.id) next.add(message.userId);
+                else next.delete(message.userId);
+                return next;
+              });
+            } else if (message.type === 'chat:message') {
+              handleIncomingMessage(message.message);
+            } else if (message.type === 'chat:unread') {
+              handleUnread(message);
+            } else if (message.type === 'chat:sent') {
+              const sentText = pendingSendsRef.current.get(message.clientId);
+              pendingSendsRef.current.delete(message.clientId);
+              if (!message.success) {
+                setSendError(message.error || 'Message could not be sent.');
+                if (sentText) setDraft(current => current || sentText);
+              } else {
+                setDraft('');
+              }
+            } else if (message.type === 'chat:error') {
+              setConnectionIssue(message.error || 'Realtime service error.');
+            }
+          } catch {
+            setConnectionIssue('Received an invalid realtime response.');
+          }
+        };
+        socket.onerror = () => {
+          setConnection('disconnected');
+          setConnectionIssue('The Vercel WebSocket endpoint could not be reached.');
+        };
+        socket.onclose = event => {
+          if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+          setConnection('disconnected');
+          setOnlineIds(new Set());
+          if (event.code === 4401) {
+            setConnectionIssue('Your session is invalid or expired. Sign out and sign in again.');
+            return;
+          }
+          if (!cancelled) {
+            const delay = reconnectDelay + Math.random() * 500;
+            reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+            reconnectTimer = window.setTimeout(connect, delay);
+          }
+        };
+      };
+
+      connect();
+      disposeRealtime = () => {
+        cancelled = true;
+        if (reconnectTimer) window.clearTimeout(reconnectTimer);
+        if (heartbeatTimer) window.clearInterval(heartbeatTimer);
+        const socket = socketRef.current;
+        if (socket instanceof WebSocket) socket.close();
+      };
+    } else {
+      const socketUrl = process.env.NEXT_PUBLIC_CHAT_SERVER_URL;
+      const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+      const shouldConnectSocket = Boolean(socketUrl) || isLocalHost;
+      const socket = shouldConnectSocket
+        ? io(socketUrl || undefined, { auth: { token }, reconnection: true, reconnectionAttempts: Infinity, timeout: 10000 })
+        : null;
+
+      if (!socket) {
+        setConnection('unconfigured');
+      } else {
+        socketRef.current = socket;
+        socket.on('connect', () => {
+          setConnection('connected');
+          setConnectionIssue('');
+        });
+        socket.on('disconnect', () => {
+          setConnection('disconnected');
+          setOnlineIds(new Set());
+        });
+        socket.on('connect_error', (error: Error) => {
+          setConnection('disconnected');
+          setConnectionIssue(error.message);
+        });
+        socket.on('presence:list', (presence: PresenceUser[]) => handlePresence(presence.map(item => item.id)));
+        socket.on('chat:message', handleIncomingMessage);
+        socket.on('chat:unread', handleUnread);
+        disposeRealtime = () => socket.disconnect();
+      }
+    }
 
     Promise.all([
       fetch('/api/chat/users', { headers: { Authorization: `Bearer ${token}` } }).then(response => response.json()),
@@ -114,7 +222,7 @@ export default function ChatPage() {
 
     return () => {
       cancelled = true;
-      socket.disconnect();
+      disposeRealtime();
       socketRef.current = null;
     };
   }, [user]);
@@ -150,6 +258,10 @@ export default function ChatPage() {
     selectedIdRef.current = contact.id;
     setSelectedId(contact.id);
     setSendError('');
+    const realtime = socketRef.current;
+    if (realtime instanceof WebSocket && realtime.readyState === WebSocket.OPEN) {
+      realtime.send(JSON.stringify({ type: 'chat:read', userId: contact.id }));
+    }
     const token = localStorage.getItem('token');
     try {
       const [historyResponse, readResponse] = await Promise.all([
@@ -171,10 +283,20 @@ export default function ChatPage() {
   const sendMessage = (event: FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || !selectedContact || !onlineIds.has(selectedContact.id) || !socketRef.current?.connected) return;
+    const realtime = socketRef.current;
+    if (!text || !selectedContact || !onlineIds.has(selectedContact.id)) return;
 
     setSendError('');
-    socketRef.current.emit('chat:send', { recipientId: selectedContact.id, text }, (result: { success: boolean; error?: string }) => {
+    if (realtime instanceof WebSocket) {
+      if (realtime.readyState !== WebSocket.OPEN) return;
+      const clientId = crypto.randomUUID();
+      pendingSendsRef.current.set(clientId, text);
+      realtime.send(JSON.stringify({ type: 'chat:send', clientId, recipientId: selectedContact.id, text }));
+      return;
+    }
+
+    if (!realtime?.connected) return;
+    realtime.emit('chat:send', { recipientId: selectedContact.id, text }, (result: { success: boolean; error?: string }) => {
       if (!result?.success) setSendError(result?.error || 'Message could not be sent.');
       else setDraft('');
     });
@@ -212,7 +334,7 @@ export default function ChatPage() {
           </div>
           <div className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${connection === 'connected' ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'}`}>
             {connection === 'connected' ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
-            {connection === 'connected' ? 'Connected' : connection === 'connecting' ? 'Connecting' : 'Reconnecting'}
+            {connection === 'connected' ? 'Connected' : connection === 'connecting' ? 'Connecting' : connection === 'unconfigured' ? 'Setup required' : 'Offline'}
           </div>
         </header>
 
@@ -238,7 +360,15 @@ export default function ChatPage() {
           {loadingContacts ? (
             <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
           ) : visibleContacts.length === 0 ? (
-              <div className="px-5 py-10 text-center text-sm text-gray-500">{connection === 'connected' ? 'No one is online right now.' : 'Connecting to people…'}</div>
+              <div className="px-5 py-10 text-center text-sm text-gray-500">
+                {connection === 'unconfigured'
+                  ? 'Set NEXT_PUBLIC_CHAT_TRANSPORT=vercel, enable Fluid Compute, configure MongoDB and JWT_SECRET, and redeploy.'
+                  : connection === 'connected'
+                    ? 'No one is online right now.'
+                    : connection === 'connecting'
+                      ? 'Connecting to people…'
+                      : 'Realtime server is unreachable. Check that it is running and allows this site in ALLOWED_ORIGINS.'}
+              </div>
           ) : visibleContacts.map(contact => {
             const online = onlineIds.has(contact.id);
             const active = selectedId === contact.id;
@@ -358,11 +488,16 @@ export default function ChatPage() {
             </div>
           </>
         ) : (
-          <div className="hidden h-full flex-col items-center justify-center text-center md:flex">
-            <span className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#1a2021] text-[#efa64b] shadow-sm ring-1 ring-gray-200"><MessageCircle className="h-7 w-7" /></span>
-            <h2 className="text-base font-semibold text-gray-800">Your live chat</h2>
-            <p className="mt-1 max-w-xs text-sm text-gray-500">Choose someone who’s online to start a conversation.</p>
-          </div>
+          <>
+            <div className="hidden h-full flex-col items-center justify-center text-center md:flex">
+              <span className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-[#1a2021] text-[#efa64b] shadow-sm ring-1 ring-gray-200"><MessageCircle className="h-7 w-7" /></span>
+              <h2 className="text-base font-semibold text-gray-800">Your live chat</h2>
+              <p className="mt-1 max-w-xs text-sm text-gray-500">Choose someone who’s online to start a conversation.</p>
+            </div>
+            {connectionIssue && connection !== 'connected' && (
+              <p className="mt-3 max-w-sm text-center text-[10px] text-gray-500">Connection detail: {connectionIssue}</p>
+            )}
+          </>
         )}
       </section>
     </main>
