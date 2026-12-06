@@ -58,11 +58,45 @@ export default function ChatPage() {
     if (!user) return;
 
     let cancelled = false;
+    let refreshingContacts = false;
     const token = localStorage.getItem('token');
     let disposeRealtime: () => void = () => {};
 
+    const refreshContacts = async () => {
+      if (cancelled || refreshingContacts) return;
+      refreshingContacts = true;
+      try {
+        const [usersResponse, conversationsResponse] = await Promise.all([
+          fetch('/api/chat/users', { headers: { Authorization: `Bearer ${token}` } }),
+          fetch('/api/chat/conversations', { headers: { Authorization: `Bearer ${token}` } })
+        ]);
+        const [usersData, conversationsData] = await Promise.all([usersResponse.json(), conversationsResponse.json()]);
+        if (cancelled || !usersData.success) return;
+
+        const summaries = new Map((conversationsData.conversations || []).map((conversation: any) => [conversation.userId, conversation]));
+        setContacts(current => {
+          const existing = new Map(current.map(contact => [contact.id, contact]));
+          return usersData.users.map((contact: Omit<Contact, 'unreadCount' | 'lastMessage'>) => {
+            const summary: any = summaries.get(contact.id);
+            const previous = existing.get(contact.id);
+            return {
+              ...contact,
+              unreadCount: summary?.unreadCount ?? previous?.unreadCount ?? 0,
+              lastMessage: summary?.lastMessage?.text ?? previous?.lastMessage
+            };
+          });
+        });
+      } catch {
+        // Keep the existing roster if a refresh briefly fails.
+      } finally {
+        refreshingContacts = false;
+        if (!cancelled) setLoadingContacts(false);
+      }
+    };
+
     const handlePresence = (userIds: string[]) => {
       setOnlineIds(new Set(userIds.filter(id => id !== user.id)));
+      void refreshContacts();
     };
     const handleIncomingMessage = (message: ChatMessage) => {
       const peerId = message.senderId === user.id ? message.recipientId : message.senderId;
@@ -124,6 +158,7 @@ export default function ChatPage() {
                 else next.delete(message.userId);
                 return next;
               });
+              void refreshContacts();
             } else if (message.type === 'chat:message') {
               handleIncomingMessage(message.message);
             } else if (message.type === 'chat:unread') {
@@ -205,24 +240,7 @@ export default function ChatPage() {
       }
     }
 
-    Promise.all([
-      fetch('/api/chat/users', { headers: { Authorization: `Bearer ${token}` } }).then(response => response.json()),
-      fetch('/api/chat/conversations', { headers: { Authorization: `Bearer ${token}` } }).then(response => response.json())
-    ])
-      .then(([usersData, conversationsData]) => {
-        if (cancelled || !usersData.success) return;
-        const summaries = new Map((conversationsData.conversations || []).map((conversation: any) => [conversation.userId, conversation]));
-        setContacts(usersData.users.map((contact: Omit<Contact, 'unreadCount' | 'lastMessage'>) => {
-          const summary: any = summaries.get(contact.id);
-          return {
-            ...contact,
-            unreadCount: summary?.unreadCount || 0,
-            lastMessage: summary?.lastMessage?.text
-          };
-        }));
-      })
-      .catch(() => undefined)
-      .finally(() => { if (!cancelled) setLoadingContacts(false); });
+    void refreshContacts();
 
     return () => {
       cancelled = true;

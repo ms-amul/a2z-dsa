@@ -140,7 +140,7 @@ export default function AdminDashboard() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [inactiveUsers, setInactiveUsers] = useState<InactiveUser[]>([]);
   const [selectedInactiveIds, setSelectedInactiveIds] = useState<Set<string>>(new Set());
-  const [inactiveMonths, setInactiveMonths] = useState(3);
+  const [inactivePeriod, setInactivePeriod] = useState('3m');
   const [visits, setVisits] = useState<AdminVisit[]>([]);
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
   const [trendMetric, setTrendMetric] = useState<'users' | 'visits'>('visits');
@@ -170,7 +170,7 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     if (user?.role === 'admin') fetchInactiveUsers();
-  }, [user, inactiveMonths]);
+  }, [user, inactivePeriod]);
 
   useEffect(() => {
     if (user?.role === 'admin') {
@@ -195,7 +195,7 @@ export default function AdminDashboard() {
     setSelectedInactiveIds(new Set());
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch(`/api/admin/users/inactive?months=${inactiveMonths}`, {
+      const res = await fetch(`/api/admin/users/inactive?period=${inactivePeriod}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await res.json();
@@ -484,13 +484,15 @@ export default function AdminDashboard() {
               <label className="sr-only" htmlFor="inactive-period">Inactive period</label>
               <select
                 id="inactive-period"
-                value={inactiveMonths}
-                onChange={event => setInactiveMonths(Number(event.target.value))}
+                value={inactivePeriod}
+                onChange={event => setInactivePeriod(event.target.value)}
                 className="h-9 rounded-lg border border-gray-300 bg-white px-2.5 text-xs font-medium text-gray-700 outline-none focus:border-teal-700"
               >
-                <option value={3}>3+ months</option>
-                <option value={6}>6+ months</option>
-                <option value={12}>12+ months</option>
+                <option value="7d">1+ week</option>
+                <option value="1m">1+ month</option>
+                <option value="3m">3+ months</option>
+                <option value="6m">6+ months</option>
+                <option value="12m">12+ months</option>
               </select>
               <button
                 type="button"
