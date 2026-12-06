@@ -1,5 +1,4 @@
 # A2Z DSA Sheet - Next.js + MongoDB
-
 A complete Next.js application with MongoDB backend for tracking your progress through Striver's A2Z DSA Sheet.
 
 ## 🚀 Features
