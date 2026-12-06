@@ -36,6 +36,7 @@ export default function ChatPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, ChatMessage[]>>({});
   const [search, setSearch] = useState('');
+  const [peopleTab, setPeopleTab] = useState<'conversations' | 'starred' | 'all'>('conversations');
   const [draft, setDraft] = useState('');
   const [connection, setConnection] = useState<'connecting' | 'connected' | 'disconnected' | 'unconfigured'>('connecting');
   const [connectionIssue, setConnectionIssue] = useState('');
@@ -294,9 +295,13 @@ export default function ChatPage() {
   const filteredContacts = useMemo(() => {
     const query = search.trim().toLowerCase();
     return contacts
-      .filter(contact => contact.username.toLowerCase().includes(query))
+      .filter(contact => {
+        if (peopleTab === 'conversations' && !contact.lastMessage && !messages[contact.id]?.length) return false;
+        if (peopleTab === 'starred' && !contact.starred) return false;
+        return contact.username.toLowerCase().includes(query);
+      })
       .sort((left, right) => Number(right.starred) - Number(left.starred) || Number(onlineIds.has(right.id)) - Number(onlineIds.has(left.id)) || left.username.localeCompare(right.username));
-  }, [contacts, onlineIds, search]);
+  }, [contacts, messages, onlineIds, peopleTab, search]);
 
   const toggleStar = async (contact: Contact) => {
     const starred = !contact.starred;
@@ -420,6 +425,20 @@ export default function ChatPage() {
           </label>
         </div>
 
+        <nav aria-label="Chat sections" className="mx-3 mb-3 grid grid-cols-3 gap-1 rounded-xl border border-[#263335] bg-[#101718] p-1">
+          {([
+            { id: 'conversations', label: 'Chats', count: contacts.filter(contact => Boolean(contact.lastMessage || messages[contact.id]?.length)).length, title: 'Conversations' },
+            { id: 'starred', label: 'Starred', count: contacts.filter(contact => contact.starred).length, title: 'Starred friends' },
+            { id: 'all', label: 'All users', count: contacts.length, title: 'All users' }
+          ] as const).map(tab => (
+            <button key={tab.id} type="button" onClick={() => setPeopleTab(tab.id)} aria-pressed={peopleTab === tab.id} title={tab.title}
+              className={`flex min-w-0 items-center justify-center gap-1.5 rounded-lg px-1.5 py-2 text-[10px] font-semibold transition-colors sm:text-[11px] ${peopleTab === tab.id ? 'bg-[#24312e] text-[#f0b367] shadow-sm' : 'text-[#8f9b95] hover:bg-white/[0.04] hover:text-[#d7dfda]'}`}>
+              <span className="truncate">{tab.label}</span>
+              <span className={`shrink-0 text-[9px] tabular-nums ${peopleTab === tab.id ? 'text-[#d5a15e]' : 'text-[#68766f]'}`}>{tab.count}</span>
+            </button>
+          ))}
+        </nav>
+
         <div className="flex items-center justify-between px-5 pb-2 pt-1">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">People</span>
           <span className="text-[10px] tabular-nums text-gray-400">{onlineIds.size} online</span>
@@ -432,11 +451,17 @@ export default function ChatPage() {
               <div className="px-5 py-10 text-center text-sm text-gray-500">
                 {connection === 'unconfigured'
                   ? 'Enable Fluid Compute, configure MONGODB_URI and JWT_SECRET in Vercel, and redeploy.'
-                  : connection === 'connecting'
-                    ? 'Connecting to people…'
-                    : useVercelTransport
-                      ? connectionIssue || 'Vercel WebSocket is disconnected. Confirm Fluid Compute is enabled and check the /api/chat/realtime function logs.'
-                      : 'Socket.IO server is unreachable. Check that the realtime server is running and allows this site in ALLOWED_ORIGINS.'}
+                  : connection !== 'connected'
+                    ? connection === 'connecting'
+                      ? 'Connecting to people…'
+                      : useVercelTransport
+                        ? connectionIssue || 'Vercel WebSocket is disconnected. Confirm Fluid Compute is enabled and check the /api/chat/realtime function logs.'
+                        : 'Socket.IO server is unreachable. Check that the realtime server is running and allows this site in ALLOWED_ORIGINS.'
+                    : peopleTab === 'conversations'
+                      ? 'No conversations yet. Choose All users to start a chat.'
+                      : peopleTab === 'starred'
+                        ? 'No starred friends yet. Star someone from All users.'
+                        : 'No other users are registered yet.'}
               </div>
           ) : visibleContacts.map(contact => {
             const online = onlineIds.has(contact.id);
@@ -511,11 +536,13 @@ export default function ChatPage() {
                       const mine = message.senderId === user.id;
                       return (
                         <div key={message.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-                          <div className={`max-w-[85%] break-words rounded-2xl px-4 py-2.5 sm:max-w-[70%] ${mine ? 'rounded-br-md bg-gradient-to-br from-amber-300 via-orange-400 to-orange-600 text-[#28170c]' : 'rounded-bl-md bg-[#1a2021] text-gray-800 shadow-sm ring-1 ring-gray-100'}`}>
-                            <p className="whitespace-pre-wrap text-sm leading-5">{message.text}</p>
-                            <div className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${mine ? 'text-white/70' : 'text-gray-400'}`}>
+                          <div className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2 sm:max-w-[70%] ${mine ? 'rounded-br-md bg-gradient-to-br from-amber-300 via-orange-400 to-orange-600 text-[#28170c]' : 'rounded-bl-md bg-[#1a2021] text-gray-800 shadow-sm ring-1 ring-white/[0.06]'}`}>
+                            <div className="flex items-end gap-2">
+                              <p className="whitespace-pre-wrap text-sm leading-5">{message.text}</p>
+                              <div className={`mb-0.5 flex shrink-0 items-center gap-0.5 text-[9px] leading-none ${mine ? 'text-white/70' : 'text-gray-400'}`}>
                               <time>{new Date(message.sentAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</time>
                               {mine && <Check className="h-3 w-3" />}
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -529,7 +556,7 @@ export default function ChatPage() {
 
             <div className="shrink-0 border-t border-[#263335] bg-[#0e1516] px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pb-4">
               <form onSubmit={sendMessage} className="mx-auto max-w-3xl">
-                  <div className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-[#121b1c] p-2 focus-within:border-[#e58b3d] focus-within:ring-2 focus-within:ring-[#e58b3d]/10">
+                  <div className="flex items-end gap-1.5 rounded-2xl border border-white/[0.09] bg-[#121b1c] p-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.16)] transition-colors focus-within:border-[#e58b3d]/60 focus-within:ring-2 focus-within:ring-[#e58b3d]/10">
                     <textarea
                       value={draft}
                       onChange={event => setDraft(event.target.value.slice(0, 2000))}
@@ -537,16 +564,16 @@ export default function ChatPage() {
                       placeholder="Write a message..."
                       rows={1}
                       maxLength={2000}
-                      className="max-h-32 min-h-10 flex-1 resize-none bg-transparent px-2 py-2.5 text-sm leading-5 outline-none placeholder:text-gray-400"
+                      className="max-h-32 min-h-9 flex-1 resize-none bg-transparent px-3 py-2 text-sm leading-5 outline-none placeholder:text-gray-400"
                       aria-label="Message"
                     />
-                    <button type="submit" disabled={!draft.trim()} className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-300 via-orange-400 to-orange-600 text-[#28170c] transition-colors hover:brightness-105 disabled:bg-gray-200 disabled:bg-none disabled:text-gray-400" aria-label="Send message">
+                    <button type="submit" disabled={!draft.trim()} className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-300 via-orange-400 to-orange-600 text-[#28170c] shadow-sm transition-[filter,opacity] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-35" aria-label="Send message">
                       <Send className="h-4 w-4" />
                     </button>
                   </div>
-                  <div className="flex justify-between px-2 pt-1.5">
-                    <p className="text-[10px] text-gray-400">Enter to send · Shift + Enter for a new line</p>
-                    <p className="text-[10px] tabular-nums text-gray-400">{draft.length}/2000</p>
+                  <div className="flex items-center justify-between px-2 pt-1">
+                    <p className="hidden text-[9px] text-gray-400 sm:block">Enter to send <span className="text-gray-500">·</span> Shift + Enter for a new line</p>
+                    <p className="text-[9px] tabular-nums text-gray-400 sm:ml-auto">{draft.length}<span className="text-gray-500">/2000</span></p>
                   </div>
                   {sendError && <p role="alert" className="px-2 pt-1 text-xs text-rose-600">{sendError}</p>}
               </form>

@@ -395,7 +395,7 @@ function TopicRow({
         {tags.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1">
             {tags.slice(0, 3).map(tag => (
-              <span key={tag} className={`rounded-md px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-3 tracking-wide transition-colors sm:text-[10px] ${isSolved ? 'bg-slate-200/50 text-slate-500' : 'bg-slate-100 text-slate-500'}`}>
+              <span key={tag} className={`rounded-md px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-3 tracking-wide ring-1 ring-inset ring-white/[0.04] transition-colors sm:text-[10px] ${isSolved ? 'bg-[#17201f] text-[#82938b]' : 'bg-[#192322] text-[#b5c4bd]'}`}>
                 {tag}
               </span>
             ))}
@@ -404,7 +404,7 @@ function TopicRow({
       </div>
 
       {availableLinks.length > 0 && (
-        <div className={`ml-8 flex w-[calc(100%-2rem)] items-center justify-end gap-1 rounded-lg bg-slate-50 p-1 transition-opacity duration-300 sm:ml-0 sm:w-auto sm:gap-2 sm:bg-transparent sm:p-0 ${isSolved ? 'sm:opacity-40 sm:group-hover:opacity-100' : 'opacity-100'}`}>
+        <div className={`ml-8 flex w-[calc(100%-2rem)] items-center justify-end gap-1.5 transition-opacity duration-300 sm:ml-0 sm:w-auto sm:gap-1 sm:bg-transparent sm:p-0 ${isSolved ? 'sm:opacity-40 sm:group-hover:opacity-100' : 'opacity-100'}`}>
           {availableLinks.map(p => {
             const Icon = p.Icon;
             return (
@@ -415,7 +415,7 @@ function TopicRow({
                 rel="noopener noreferrer"
                 title={p.label}
                 aria-label={`Open ${topic.question_title} on ${p.label}`}
-                className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-white sm:h-auto sm:w-auto sm:rounded-lg sm:p-1.5 ${p.color}`}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg border border-white/[0.07] bg-white/[0.035] transition-colors hover:bg-white/[0.08] sm:h-8 sm:w-8 sm:border-transparent sm:bg-transparent sm:p-1.5 ${p.color}`}
               >
                 <Icon className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
               </a>
