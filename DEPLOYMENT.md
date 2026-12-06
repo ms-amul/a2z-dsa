@@ -6,7 +6,7 @@ Vercel Functions support WebSockets in public beta. This app uses `upgradeWebSoc
 
 1. Enable **Fluid Compute** in Vercel project settings if the project predates April 23, 2025.
 2. Configure `MONGODB_URI` and `JWT_SECRET` in Vercel.
-3. Set `NEXT_PUBLIC_CHAT_TRANSPORT=vercel` for Production and Preview, then redeploy. The client bundles this public setting at build time.
+3. Redeploy. Production builds automatically use the Vercel WebSocket transport; no chat transport environment variable is required.
 4. Test with two accounts. Check `/api/chat/realtime` through the browser WebSocket connection; the client reconnects when a function reaches its duration limit.
 
 WebSockets are currently in public beta. Connections are capped by the function duration (300 seconds on Hobby; 800 seconds by default on Pro/Enterprise), so reconnects are normal. MongoDB is used for cross-instance presence and message delivery polling; this avoids a separate Redis service but adds periodic database reads. Chat history expires after seven days.

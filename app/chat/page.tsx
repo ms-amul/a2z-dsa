@@ -88,7 +88,12 @@ export default function ChatPage() {
         : contact));
     };
 
-    if (process.env.NEXT_PUBLIC_CHAT_TRANSPORT === 'vercel') {
+    // Vercel production deployments always use the native WebSocket route.
+    // Keep the public opt-in only for testing that route in local development.
+    const useVercelTransport = process.env.NODE_ENV === 'production'
+      || process.env.NEXT_PUBLIC_CHAT_TRANSPORT === 'vercel';
+
+    if (useVercelTransport) {
       let reconnectDelay = 1000;
       let reconnectTimer: number | undefined;
       let heartbeatTimer: number | undefined;
@@ -362,7 +367,7 @@ export default function ChatPage() {
           ) : visibleContacts.length === 0 ? (
               <div className="px-5 py-10 text-center text-sm text-gray-500">
                 {connection === 'unconfigured'
-                  ? 'Set NEXT_PUBLIC_CHAT_TRANSPORT=vercel, enable Fluid Compute, configure MongoDB and JWT_SECRET, and redeploy.'
+                  ? 'Enable Fluid Compute, configure MongoDB and JWT_SECRET in Vercel, and redeploy.'
                   : connection === 'connected'
                     ? 'No one is online right now.'
                     : connection === 'connecting'
